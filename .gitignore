@@ -1,0 +1,85 @@
+# ============================================================
+# ECG Capstone Project — .gitignore
+# ============================================================
+
+# --- Python virtual environment ---
+.venv/
+venv/
+env/
+.env
+
+# --- Python cache ---
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# --- Environment / secrets ---
+.env
+.env.*
+!.env.example
+secrets.json
+*.key
+*.pem
+
+# --- PTB-XL raw data and processed tensors (large files) ---
+data/raw/
+data/processed/
+data/cache/
+*.dat
+*.hea
+*.mat
+*.h5
+*.hdf5
+
+# --- Model checkpoints and weights ---
+checkpoints/
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+
+# --- ML experiment outputs ---
+runs/
+outputs/
+logs/
+*.log
+*.csv
+metrics/
+
+# --- Generated report payloads (may contain patient data) ---
+reports/
+*.enc
+*.bin
+
+# --- Jupyter notebooks checkpoints ---
+.ipynb_checkpoints/
+
+# --- IDE and OS ---
+.vscode/
+.idea/
+*.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- React / Node ---
+ai-ecg-dashboard/node_modules/
+ai-ecg-dashboard/dist/
+*.local
+
+# --- pytest and coverage ---
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- Temporary files ---
+*.tmp
+*.bak
+*.swp
+scratch/
