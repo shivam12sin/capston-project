@@ -1,130 +1,220 @@
-import { useState, useEffect } from "react";
-import { Activity, ShieldCheck, Info, HeartPulse } from "lucide-react";
-import DiagnosisView from "./components/DiagnosisView";
+import { useState, useEffect, useCallback } from "react";
+import { Menu, HeartPulse } from "lucide-react";
+import Sidebar, { NAV_ITEMS } from "./components/ui/Sidebar";
+import StatusIndicator from "./components/ui/StatusIndicator";
+import OverviewView from "./components/OverviewView";
+import ECGAnalysisView from "./components/ECGAnalysisView";
+import ExplainabilityView from "./components/ExplainabilityView";
 import SecureReportsView from "./components/SecureReportsView";
 import SystemInfoView from "./components/SystemInfoView";
 import { api } from "./services/api";
 import "./App.css";
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState("diagnosis"); // "diagnosis" | "transmission" | "info"
-  const [demoRecords, setDemoRecords] = useState([]);
-  const [selectedRecordId, setSelectedRecordId] = useState("PTB-XL-VAL-08");
-  const [predictionResult, setPredictionResult] = useState(null);
-  const [explainResult, setExplainResult] = useState(null);
-  const [backendHealth, setBackendHealth] = useState(null);
+  const [activePage, setActivePage] = useState("overview");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [backendHealth, setBackendHealth] = useState({ status: "checking" });
   const [backendMetadata, setBackendMetadata] = useState(null);
 
-  useEffect(() => {
-    async function init() {
-      try {
-        const health = await api.getHealth();
-        setBackendHealth(health);
-      } catch {
-        setBackendHealth({ status: "offline", device: "N/A" });
-      }
+  const [demoRecords, setDemoRecords] = useState([]);
+  const [demoLoading, setDemoLoading] = useState(true);
+  const [demoError, setDemoError] = useState(null);
 
+  // Shared workstation state across ECG Analysis, Explainability, and Secure Reports
+  const [selectedRecordId, setSelectedRecordId] = useState("");
+  const [predictionResult, setPredictionResult] = useState(null);
+  const [targetClass, setTargetClass] = useState("MI");
+  const [explainResult, setExplainResult] = useState(null);
+
+  const initBackend = useCallback(async () => {
+    setBackendHealth({ status: "checking" });
+    setDemoLoading(true);
+    setDemoError(null);
+
+    let healthOk = false;
+    try {
+      const health = await api.getHealth();
+      setBackendHealth(health);
+      healthOk = health?.status === "ok";
+    } catch {
+      setBackendHealth({ status: "offline", device: null });
+      setDemoLoading(false);
+      return;
+    }
+
+    if (healthOk) {
       try {
         const meta = await api.getMetadata();
         setBackendMetadata(meta);
       } catch {
-        // Optional metadata
+        setBackendMetadata(null);
       }
 
       try {
         const records = await api.getDemoRecords();
         setDemoRecords(records);
-        if (records.length > 0) {
-          setSelectedRecordId(records[0].record_id);
-        }
-      } catch {
-        // Handled in view
+        setSelectedRecordId((prev) => {
+          if (prev && records.some((r) => r.record_id === prev)) return prev;
+          return records.length > 0 ? records[0].record_id : "";
+        });
+      } catch (err) {
+        setDemoRecords([]);
+        setDemoError(err.message);
+      } finally {
+        setDemoLoading(false);
       }
     }
-    init();
   }, []);
 
+  useEffect(() => {
+    initBackend();
+  }, [initBackend]);
+
+  const handleSelectRecord = (newId) => {
+    if (newId !== selectedRecordId) {
+      setSelectedRecordId(newId);
+      setPredictionResult(null);
+      setExplainResult(null);
+    }
+  };
+
+  const backendOnline = backendHealth?.status === "ok";
   const activeRecord =
     demoRecords.find(
       (r) => r.record_id === selectedRecordId || String(r.ptbxl_ecg_id) === selectedRecordId
-    ) || demoRecords[0];
+    ) || null;
 
-  const isOnline = backendHealth?.status === "ok";
+  const activeNavLabel = NAV_ITEMS.find((n) => n.id === activePage)?.label || "Overview";
 
   return (
-    <div className="app-shell">
-      <header className="navbar">
-        <div className="nav-brand">
-          <div className="nav-brand-icon">
-            <HeartPulse size={18} />
+    <div className="app-layout">
+      <Sidebar
+        activePage={activePage}
+        onSelectPage={setActivePage}
+        backendHealth={backendHealth}
+        onRetryHealth={initBackend}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="main-area">
+        {/* Mobile Header */}
+        <header className="mobile-header">
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <button
+              className="mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+            >
+              <Menu size={18} />
+            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 700, fontSize: 14 }}>
+              <HeartPulse size={17} color="var(--teal-primary)" />
+              <span>AI-ECG · {activeNavLabel}</span>
+            </div>
           </div>
-          <span>AI-ECG Clinical</span>
-        </div>
 
-        <nav className="nav-tabs" aria-label="Main navigation">
-          <button
-            className={`nav-tab ${activeTab === "diagnosis" ? "active" : ""}`}
-            onClick={() => setActiveTab("diagnosis")}
-          >
-            <Activity size={15} />
-            ECG Diagnosis
-          </button>
-          <button
-            className={`nav-tab ${activeTab === "transmission" ? "active" : ""}`}
-            onClick={() => setActiveTab("transmission")}
-          >
-            <ShieldCheck size={15} />
-            Secure Transmission
-          </button>
-          <button
-            className={`nav-tab ${activeTab === "info" ? "active" : ""}`}
-            onClick={() => setActiveTab("info")}
-          >
-            <Info size={15} />
-            System Info
-          </button>
-        </nav>
-
-        <div className={`status-pill-dot ${isOnline ? "online" : "offline"}`}>
-          <span className="dot" />
-          {isOnline ? `Online (${backendHealth.device})` : "Offline"}
-        </div>
-      </header>
-
-      <main className="workspace">
-        {activeTab === "diagnosis" && (
-          <DiagnosisView
-            demoRecords={demoRecords}
-            selectedRecordId={selectedRecordId}
-            setSelectedRecordId={setSelectedRecordId}
-            predictionResult={predictionResult}
-            setPredictionResult={setPredictionResult}
-            explainResult={explainResult}
-            setExplainResult={setExplainResult}
-            onGoToTransmission={() => setActiveTab("transmission")}
+          <StatusIndicator
+            status={backendHealth?.status}
+            device={backendHealth?.device}
+            onRetry={initBackend}
           />
-        )}
+        </header>
 
-        {activeTab === "transmission" && (
-          <SecureReportsView
-            activeRecord={activeRecord}
-            predictionResult={predictionResult}
-            explainResult={explainResult}
-          />
-        )}
+        {/* Desktop Top Bar */}
+        <header className="topbar">
+          <div className="topbar-meta">
+            <span>ECG Research Workstation</span>
+            <span>/</span>
+            <strong>{activeNavLabel}</strong>
+            {activeRecord && (
+              <>
+                <span>·</span>
+                <span>Record: <strong>{activeRecord.record_id}</strong></span>
+              </>
+            )}
+          </div>
 
-        {activeTab === "info" && (
-          <SystemInfoView
-            backendHealth={backendHealth}
-            backendMetadata={backendMetadata}
-          />
-        )}
-      </main>
+          <div className="topbar-right">
+            <StatusIndicator
+              status={backendHealth?.status}
+              device={backendHealth?.device}
+              onRetry={initBackend}
+            />
+          </div>
+        </header>
 
-      <footer className="app-footer">
-        <span>AI-ECG Clinical Decision Support &amp; Secure Reporting</span>
-        <span>Research prototype only — not for clinical diagnosis</span>
-      </footer>
+        <main className="page-container">
+          {activePage === "overview" && (
+            <OverviewView
+              backendHealth={backendHealth}
+              backendMetadata={backendMetadata}
+              demoRecords={demoRecords}
+              demoError={demoError}
+              onRetryInit={initBackend}
+              onNavigate={setActivePage}
+            />
+          )}
+
+          {activePage === "analysis" && (
+            <ECGAnalysisView
+              backendOnline={backendOnline}
+              demoRecords={demoRecords}
+              demoLoading={demoLoading}
+              demoError={demoError}
+              onRetryInit={initBackend}
+              selectedRecordId={selectedRecordId}
+              setSelectedRecordId={handleSelectRecord}
+              predictionResult={predictionResult}
+              setPredictionResult={setPredictionResult}
+              onNavigate={setActivePage}
+            />
+          )}
+
+          {activePage === "explainability" && (
+            <ExplainabilityView
+              backendOnline={backendOnline}
+              demoRecords={demoRecords}
+              onRetryInit={initBackend}
+              selectedRecordId={selectedRecordId}
+              setSelectedRecordId={handleSelectRecord}
+              targetClass={targetClass}
+              setTargetClass={setTargetClass}
+              explainResult={explainResult}
+              setExplainResult={setExplainResult}
+              onNavigate={setActivePage}
+            />
+          )}
+
+          {activePage === "secure-reports" && (
+            <SecureReportsView
+              backendOnline={backendOnline}
+              activeRecord={activeRecord}
+              predictionResult={predictionResult}
+              explainResult={explainResult}
+              onRetryInit={initBackend}
+              onNavigate={setActivePage}
+            />
+          )}
+
+          {activePage === "system" && (
+            <SystemInfoView
+              backendHealth={backendHealth}
+              backendMetadata={backendMetadata}
+            />
+          )}
+        </main>
+
+        <footer className="app-footer">
+          <span>
+            AI-ECG Capstone Research Prototype · PTB-XL v1.0.3 (100 Hz) · Fold 9 Validation
+          </span>
+          <span>
+            Research and educational prototype only — not for clinical diagnostic use
+          </span>
+        </footer>
+      </div>
     </div>
   );
 }

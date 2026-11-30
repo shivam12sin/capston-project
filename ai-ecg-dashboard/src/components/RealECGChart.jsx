@@ -136,8 +136,8 @@ export default function RealECGChart({
       </div>
 
       <div className="chart-disclaimer live-data">
-        <span>● LIVE 100 Hz PTB-XL WAVEFORM</span>
-        <span>Record: {recordId} · 10.0 seconds · 1,000 points per lead</span>
+        <span>PTB-XL 100 Hz Validation Waveform (Not a live patient monitor)</span>
+        <span>Record: {recordId} · 10.0s · 1,000 samples/lead</span>
       </div>
 
       {/* Grid of Leads */}
@@ -168,7 +168,7 @@ export default function RealECGChart({
                     y1={height / 2}
                     x2="1000"
                     y2={height / 2}
-                    stroke="#e2e8f0"
+                    stroke="#cbd5e1"
                     strokeWidth="1"
                     strokeDasharray="4 4"
                   />
