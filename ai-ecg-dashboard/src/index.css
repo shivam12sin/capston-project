@@ -1,27 +1,25 @@
 :root {
-  --bg-app: #f8fafc;
+  --bg-app: #f5f7fa;
   --bg-surface: #ffffff;
-  --bg-subtle: #f1f5f9;
-  --bg-muted: #e2e8f0;
+  --bg-subtle: #f8fafc;
+  --bg-muted: #eef2f6;
 
   --border-light: #e2e8f0;
   --border-strong: #cbd5e1;
 
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #64748b;
+  /* Healthcare SaaS Brand Palette */
+  --navy-primary: #142d4e;
+  --navy-hover: #0f233d;
+  --navy-soft: #eef2f7;
 
-  /* Teal primary accent */
   --teal-primary: #0d9488;
   --teal-hover: #0f766e;
   --teal-soft: #f0fdfa;
   --teal-border: #99f6e4;
 
-  /* Restrained blue for secondary actions */
-  --blue-secondary: #2563eb;
-  --blue-hover: #1d4ed8;
-  --blue-soft: #eff6ff;
-  --blue-border: #bfdbfe;
+  --text-primary: #142d4e;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
 
   /* Semantic clinical statuses */
   --success: #047857;
@@ -36,8 +34,12 @@
   --danger-bg: #fef2f2;
   --danger-border: #fecaca;
 
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-xs: 0 1px 2px rgba(20, 45, 78, 0.04);
+  --shadow-sm: 0 2px 6px rgba(20, 45, 78, 0.06), 0 1px 2px rgba(20, 45, 78, 0.04);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
 
   --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;

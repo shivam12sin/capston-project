@@ -44,7 +44,7 @@ export default function ReportsView({
     (reportType === "summary" || hasValidExplanation);
 
   const buildDownloadableSummary = () => ({
-    document_type: "ECG Research Prototype Summary (Not a Clinical Diagnosis)",
+    document_type: "ECG Intelligence Research Summary (Not a Clinical Diagnosis)",
     generated_at_utc: new Date().toISOString(),
     report_scope: reportType === "full" ? "full_explainable" : "summary",
     record: {
@@ -79,7 +79,7 @@ export default function ReportsView({
         "Kept separate from the strict ExplainableECGReport v2.0.0 encrypted transmission payload.",
     },
     limitations_and_disclaimer:
-      "Research and educational prototype only. PTB-XL Fold 9 validation data. Not clinically validated and not for patient diagnosis or treatment.",
+      "Research and educational use only. Not intended for clinical diagnosis.",
   });
 
   const handleDownloadJson = () => {
@@ -89,7 +89,7 @@ export default function ReportsView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${activeRecord.record_id}_${reportType}_research_summary.json`;
+    a.download = `${activeRecord.record_id}_${reportType}_report.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -104,16 +104,15 @@ export default function ReportsView({
   return (
     <div>
       <PageHeader
-        eyebrow="Report Review &amp; Preparation"
         title="ECG Reports"
-        description="Review live AI analysis and Grad-CAM findings, record optional reviewer notes, export a research summary, or proceed to encrypted transmission."
+        description="Review structured ECG findings, add optional clinician notes, export a summary, or proceed to encrypted sharing."
         actions={
           <div className="no-print" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button
               className="btn btn-outline"
               onClick={handlePrint}
               disabled={!canPrepareReport}
-              title="Print this research report summary"
+              title="Print this report"
             >
               <Printer size={14} />
               Print Summary
@@ -122,7 +121,7 @@ export default function ReportsView({
               className="btn btn-outline"
               onClick={handleDownloadJson}
               disabled={!canPrepareReport}
-              title="Download structured JSON summary with reviewer notes"
+              title="Download structured JSON summary"
             >
               <Download size={14} />
               Export JSON
@@ -132,7 +131,7 @@ export default function ReportsView({
               onClick={() => onNavigate("secure-reports")}
               disabled={!canPrepareReport}
             >
-              Proceed to Secure Transmission
+              Proceed to Secure Sharing
               <ArrowRight size={14} />
             </button>
           </div>
@@ -143,7 +142,7 @@ export default function ReportsView({
         <div style={{ marginBottom: 20 }}>
           <ErrorState
             title="Backend Server Offline"
-            description="Cannot verify live record state or prepare reports while the FastAPI backend is unreachable."
+            description="Cannot verify live record state or prepare reports while the backend is unreachable."
             onRetry={onRetryInit}
           />
         </div>
@@ -152,7 +151,7 @@ export default function ReportsView({
       {backendOnline && !hasRecord && (
         <EmptyState
           title="No ECG Record Selected"
-          description="Select a sample ECG record on the ECG Analysis page before reviewing or preparing a report."
+          description="Select an ECG recording in ECG Analysis before reviewing or preparing a report."
           actionLabel="Go to ECG Analysis"
           onAction={() => onNavigate("analysis")}
         />
@@ -161,7 +160,7 @@ export default function ReportsView({
       {backendOnline && hasRecord && !hasValidPrediction && (
         <EmptyState
           title="AI Prediction Required"
-          description={`No live prediction is available for ${activeRecord.record_id}. Run 'Analyze ECG' on the ECG Analysis page first; fabricated results are never substituted.`}
+          description={`No live prediction is available for ${activeRecord.record_id}. Run 'Analyze ECG' first; fabricated results are never substituted.`}
           actionLabel="Go to ECG Analysis"
           onAction={() => onNavigate("analysis")}
         />
@@ -169,11 +168,21 @@ export default function ReportsView({
 
       {backendOnline && hasRecord && hasValidPrediction && (
         <>
-          {/* Report Type Selector */}
-          <SectionCard
-            title="Report Scope"
-            subtitle="Choose whether to prepare a lightweight Summary Report or a Full Explainable Report including the 1,000-point Grad-CAM heatmap."
-            headerRight={
+          {/* Clean Medical Document Header */}
+          <div className="report-document">
+            <div className="report-doc-header">
+              <div>
+                <p className="page-eyebrow" style={{ marginBottom: 2 }}>Structured ECG Report</p>
+                <h2 style={{ margin: 0, fontSize: 19, fontWeight: 700, color: "var(--navy-primary)" }}>
+                  Record {activeRecord.record_id}
+                </h2>
+                <p style={{ margin: "3px 0 0", fontSize: 13, color: "var(--text-secondary)" }}>
+                  {activeRecord.ptbxl_ecg_id
+                    ? `PTB-XL #${activeRecord.ptbxl_ecg_id} · ${activeRecord.description}`
+                    : activeRecord.description}
+                </p>
+              </div>
+
               <div className="segmented-group no-print">
                 <button
                   className={`seg-btn ${reportType === "summary" ? "active" : ""}`}
@@ -188,59 +197,53 @@ export default function ReportsView({
                   Full Explainable Report
                 </button>
               </div>
-            }
-          >
-            <div className="kv-list">
-              <div className="kv-row">
-                <span className="kv-key">Selected ECG Record ID</span>
-                <span className="kv-val">
-                  {activeRecord.record_id} (
-                  {activeRecord.ptbxl_ecg_id
-                    ? `PTB-XL #${activeRecord.ptbxl_ecg_id}`
-                    : "Uploaded JSON"}{" "}
-                  · {activeRecord.sampling_rate_hz} Hz · {activeRecord.num_samples} samples)
-                </span>
+            </div>
+
+            <div className="report-doc-meta">
+              <div>
+                <span style={{ color: "var(--text-muted)", display: "block", fontSize: 11 }}>Sampling Rate</span>
+                <strong>{activeRecord.sampling_rate_hz} Hz ({activeRecord.num_samples} samples)</strong>
               </div>
-              <div className="kv-row">
-                <span className="kv-key">Selected Report Type</span>
-                <span className="kv-val">
-                  {reportType === "full" ? "Full Explainable Report (with 1,000-pt Grad-CAM)" : "Summary Report (predictions & metadata only)"}
-                </span>
+              <div>
+                <span style={{ color: "var(--text-muted)", display: "block", fontSize: 11 }}>Model &amp; Threshold</span>
+                <strong>{predictionResult.model_name} (≥ {predictionResult.decision_threshold})</strong>
               </div>
-              <div className="kv-row">
-                <span className="kv-key">Model &amp; Threshold</span>
-                <span className="kv-val">
-                  {predictionResult.model_name} · Threshold {predictionResult.decision_threshold} · Latency {predictionResult.latency_ms} ms
-                </span>
+              <div>
+                <span style={{ color: "var(--text-muted)", display: "block", fontSize: 11 }}>Report Scope</span>
+                <strong>{reportType === "full" ? "Full Explainable (w/ Grad-CAM)" : "Summary Only"}</strong>
+              </div>
+              <div>
+                <span style={{ color: "var(--text-muted)", display: "block", fontSize: 11 }}>Inference Latency</span>
+                <strong>{predictionResult.latency_ms} ms</strong>
               </div>
             </div>
-          </SectionCard>
+          </div>
 
           {reportType === "full" && !hasValidExplanation && (
             <div style={{ marginBottom: 20 }}>
               <EmptyState
                 title="Grad-CAM Explanation Required for Full Explainable Report"
-                description={`You selected 'Full Explainable Report' for ${activeRecord.record_id}, but no matching Grad-CAM explanation has been generated yet. Generate Grad-CAM on the ECG Analysis page, or switch to 'Summary Report' above.`}
+                description={`You selected 'Full Explainable Report' for ${activeRecord.record_id}, but no matching Grad-CAM explanation has been generated yet. Generate Grad-CAM in ECG Analysis, or switch to 'Summary Report' above.`}
                 actionLabel="Go to ECG Analysis"
                 onAction={() => onNavigate("analysis")}
               />
             </div>
           )}
 
-          {/* Five-Class AI Results vs Dataset Ground Truth */}
+          {/* Five-Class Diagnostic Results Table */}
           <SectionCard
-            title="Five-Class ECG Analysis Results"
-            subtitle="Actual backend calibrated probabilities and binary predictions (≥ 0.50), clearly separated from PTB-XL dataset ground-truth labels."
+            title="Five-Class Diagnostic Findings"
+            subtitle="Calibrated model probabilities and binary predictions compared against dataset labels."
           >
             <div style={{ overflowX: "auto" }}>
               <table className="data-table">
                 <thead>
                   <tr>
                     <th>Class</th>
-                    <th>Description</th>
-                    <th>Model Probability (Calibrated)</th>
+                    <th>Condition</th>
+                    <th>Model Probability</th>
                     <th>Binary Prediction (≥ 0.50)</th>
-                    <th>Dataset Ground-Truth Label</th>
+                    <th>Dataset Label</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -275,16 +278,16 @@ export default function ReportsView({
             </div>
           </SectionCard>
 
-          {/* Grad-CAM Summary & Doctor Notes */}
+          {/* Explainability Summary & Doctor Notes */}
           <div className="two-col-grid">
             <SectionCard
-              title="Grad-CAM Explainability Summary"
-              subtitle="Actual 1D Grad-CAM attribution returned by POST /explain."
+              title="Explainability Summary (1D Grad-CAM)"
+              subtitle="Temporal activation summary returned by POST /explain."
             >
               {hasValidExplanation ? (
                 <div className="kv-list">
                   <div className="kv-row">
-                    <span className="kv-key">Target Class Explained</span>
+                    <span className="kv-key">Target Class</span>
                     <span className="kv-val">
                       {explainResult.target_class} ({CLASS_NAMES[explainResult.target_class]})
                     </span>
@@ -304,7 +307,7 @@ export default function ReportsView({
                     </span>
                   </div>
                   <div className="kv-row">
-                    <span className="kv-key">Heatmap Array Length</span>
+                    <span className="kv-key">Heatmap Resolution</span>
                     <span className="kv-val">{explainResult.heatmap.length} samples</span>
                   </div>
                 </div>
@@ -322,7 +325,7 @@ export default function ReportsView({
 
             <SectionCard
               title="Doctor's Review Notes"
-              subtitle="Optional manual notes entered by the reviewing doctor/examiner (not AI-generated)."
+              subtitle="Optional manual notes entered by the reviewing clinician (not AI-generated)."
             >
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <label
@@ -336,11 +339,11 @@ export default function ReportsView({
                   rows={5}
                   value={doctorNotes}
                   onChange={(e) => setDoctorNotes(e.target.value)}
-                  placeholder="Enter optional clinical/research observations for the exported summary..."
+                  placeholder="Enter optional clinical observations for the exported summary..."
                   style={{
                     width: "100%",
                     padding: "10px 12px",
-                    borderRadius: 7,
+                    borderRadius: 8,
                     border: "1px solid var(--border-strong)",
                     fontFamily: "var(--sans)",
                     fontSize: 13,
@@ -352,20 +355,12 @@ export default function ReportsView({
                 <div className="notice-banner info" style={{ marginTop: 4 }}>
                   <FileText size={15} style={{ flexShrink: 0, marginTop: 2 }} />
                   <div>
-                    These notes are included in your local Print / JSON export and kept separate from
-                    the strict <strong>ExplainableECGReport v2.0.0</strong> encrypted payload.
+                    Notes are included in your local Print / JSON export and kept separate from the
+                    strict <strong>ExplainableECGReport v2.0.0</strong> encrypted payload.
                   </div>
                 </div>
               </div>
             </SectionCard>
-          </div>
-
-          <div className="notice-banner warning">
-            <div>
-              <strong>Research Prototype &amp; Limitations:</strong> This report is generated by an
-              unvalidated B.Tech capstone research prototype using PTB-XL Fold 9 validation data. It
-              must not be used for clinical diagnosis, treatment, or patient care decisions.
-            </div>
           </div>
         </>
       )}

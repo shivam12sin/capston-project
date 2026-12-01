@@ -138,7 +138,6 @@ export default function SecureReportsView({
   const [decryptedReport, setDecryptedReport] = useState(null);
   const [decryptError, setDecryptError] = useState(null);
 
-  // Verify live data availability — NEVER fabricate predictions or heatmaps
   const hasMatchingPrediction =
     Boolean(predictionResult) &&
     Boolean(activeRecord) &&
@@ -187,7 +186,6 @@ export default function SecureReportsView({
         aadPayload
       );
       setEncryptedEnvelope(envelope);
-      // Only set receipt after confirmed HTTP 200 response
       setServerReceipt(receipt);
       setLiveMetrics(metrics);
     } catch (err) {
@@ -266,7 +264,7 @@ export default function SecureReportsView({
     } catch (err) {
       setAttackResult({
         blocked: true,
-        title: "Ciphertext Tampering Rejected by Receiver",
+        title: "Ciphertext Tampering Rejected",
         detail: err.message,
       });
     } finally {
@@ -291,7 +289,7 @@ export default function SecureReportsView({
     } catch (err) {
       setAttackResult({
         blocked: true,
-        title: "Replay Attack Rejected by Receiver",
+        title: "Replay Attack Rejected",
         detail: err.message,
       });
     } finally {
@@ -308,7 +306,7 @@ export default function SecureReportsView({
 
     const invalidEnvelope = {
       ...encryptedEnvelope,
-      nonce_b64: "c2hvcnQ=", // 5 bytes instead of required 12-byte 96-bit nonce
+      nonce_b64: "c2hvcnQ=",
     };
 
     try {
@@ -321,7 +319,7 @@ export default function SecureReportsView({
     } catch (err) {
       setAttackResult({
         blocked: true,
-        title: "Invalid Envelope Rejected by Receiver",
+        title: "Invalid Envelope Rejected",
         detail: err.message,
       });
     } finally {
@@ -329,60 +327,52 @@ export default function SecureReportsView({
     }
   };
 
-  // Visual 6-step pipeline state derived strictly from confirmed server states
-  const pipelineSteps = [
+  // 5-Step Secure Sharing Workflow
+  const sharingSteps = [
     {
       title: "Prepare Report",
-      description: "Live prediction & Grad-CAM schema v2.0.0",
+      description: "Live predictions & Grad-CAM (v2.0.0)",
       status: canTransmit ? "done" : "active",
       statusLabel: canTransmit ? "Ready" : "Pending",
     },
     {
-      title: "AES-256-GCM Encrypt",
-      description: "Server key + 96-bit nonce + AAD",
+      title: "Encrypt Report",
+      description: "AES-256-GCM + 96-bit nonce + AAD",
       status: encryptedEnvelope ? "done" : "",
       statusLabel: encryptedEnvelope ? "Encrypted" : lastMode === "plaintext" ? "Skipped" : undefined,
     },
     {
-      title: "Transmit Envelope",
+      title: "Transmit to Receiver",
       description: "HTTP POST over local loopback",
       status: encryptedEnvelope || serverReceipt ? "done" : "",
     },
     {
-      title: "Auth & Decrypt",
-      description: "128-bit AEAD tag check",
+      title: "Verify Integrity & Auth",
+      description: "AEAD tag, AAD match & replay check",
       status:
-        (lastMode === "tampered" || lastMode === "invalid") && attackResult?.blocked
+        (lastMode === "tampered" || lastMode === "replay" || lastMode === "invalid") &&
+        attackResult?.blocked
           ? "failed"
-          : decryptedReport || serverReceipt?.verification?.cryptographic_auth
+          : serverReceipt?.verification?.cryptographic_auth &&
+            serverReceipt?.verification?.freshness_verified
           ? "done"
           : "",
       statusLabel:
         lastMode === "tampered" && attackResult?.blocked
           ? "Tag Rejected"
+          : lastMode === "replay" && attackResult?.blocked
+          ? "Replay Blocked"
           : lastMode === "invalid" && attackResult?.blocked
           ? "Invalid Envelope"
-          : decryptedReport
-          ? "Decrypted"
+          : serverReceipt?.verification?.cryptographic_auth
+          ? "Verified"
           : undefined,
     },
     {
-      title: "Semantic & Replay",
-      description: "AAD match + 300s freshness + cache",
-      status:
-        lastMode === "replay" && attackResult?.blocked
-          ? "failed"
-          : serverReceipt?.verification?.freshness_verified
-          ? "done"
-          : "",
-      statusLabel:
-        lastMode === "replay" && attackResult?.blocked ? "Replay Blocked" : undefined,
-    },
-    {
-      title: "Receiver Receipt",
-      description: "Confirmed HTTP 200 acceptance",
-      status: serverReceipt && !attackResult ? "done" : attackResult?.blocked ? "failed" : "",
-      statusLabel: serverReceipt && !attackResult ? "Accepted" : undefined,
+      title: "Decrypt & Inspect",
+      description: "Recover authenticated report",
+      status: decryptedReport ? "done" : "",
+      statusLabel: decryptedReport ? "Decrypted" : undefined,
     },
   ];
 
@@ -399,236 +389,150 @@ export default function SecureReportsView({
   return (
     <div>
       <PageHeader
-        eyebrow="Cryptographic Transmission Evaluation"
-        title="Secure Explainable ECG Reports"
-        description="Package live model predictions and Grad-CAM attributions into authenticated AES-256-GCM envelopes, transmit to the receiver, inspect the receipt, and decrypt/verify on the server."
+        title="Secure Sharing"
+        description="Encrypt ECG reports with AES-256-GCM, transmit to the receiver, verify integrity and freshness, and decrypt on the server."
       />
 
       {!backendOnline && (
         <div style={{ marginBottom: 20 }}>
           <ErrorState
             title="Backend Server Offline"
-            description="Encryption, receiver ingestion, decryption, and adversarial verification require an active FastAPI server."
+            description="Encryption, receiver verification, and decryption require an active backend connection."
             onRetry={onRetryInit}
           />
         </div>
       )}
 
-      {/* Visual 6-Step Transmission Workflow */}
+      {/* 5-Step Sharing Workflow */}
       <SectionCard
-        title="Transmission & Verification Pipeline"
-        subtitle="Real-time protocol state derived strictly from confirmed backend responses"
+        title="Secure Sharing Workflow"
+        subtitle="Real-time status across report preparation, encryption, transmission, verification, and decryption"
       >
-        <WorkflowStepper steps={pipelineSteps} />
+        <WorkflowStepper steps={sharingSteps} />
       </SectionCard>
 
-      {/* Report Content Configuration */}
-      <SectionCard
-        title="1. Report Payload Selection"
-        subtitle="Requires live model output from ECG Analysis (and live Grad-CAM output for Full Explainable reports)."
-        headerRight={
-          <div className="segmented-group">
-            <button
-              className={`seg-btn ${reportType === "summary" ? "active" : ""}`}
-              onClick={() => {
-                setReportType("summary");
-                clearTransientResults();
-              }}
-            >
-              Summary Report
-            </button>
-            <button
-              className={`seg-btn ${reportType === "full" ? "active" : ""}`}
-              onClick={() => {
-                setReportType("full");
-                clearTransientResults();
-              }}
-            >
-              Full Explainable Report
-            </button>
-          </div>
-        }
-      >
-        {!hasMatchingPrediction ? (
-          <EmptyState
-            title="Live Prediction Data Required"
-            description="No live prediction is available for the currently selected record. Run inference on the ECG Analysis page first; synthetic fallback values are disabled."
-            actionLabel="Go to ECG Analysis"
-            onAction={() => onNavigate("analysis")}
-          />
-        ) : reportType === "full" && !hasMatchingExplanation ? (
-          <EmptyState
-            title="Live Grad-CAM Explanation Required for Full Report"
-            description={`Prediction is ready for ${activeRecord.record_id}, but no matching 1,000-point Grad-CAM explanation is loaded. Generate Grad-CAM on the ECG Analysis page, or switch to Summary Report.`}
-            actionLabel="Go to ECG Analysis"
-            onAction={() => onNavigate("analysis")}
-          />
-        ) : (
-          <>
-            <div className="kv-list">
-              <div className="kv-row">
-                <span className="kv-key">Record Identifier</span>
-                <span className="kv-val">{previewPayload.record_id}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Model &amp; Calibration</span>
-                <span className="kv-val">
-                  {previewPayload.model_metadata.model_name} (T = {previewPayload.model_metadata.temperature})
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Positive Predictions (≥ 0.50)</span>
-                <span className="kv-val">
-                  {Object.entries(previewPayload.predictions)
-                    .filter(([, v]) => v)
-                    .map(([k]) => k)
-                    .join(", ") || "None"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Grad-CAM Explanation</span>
-                <span className="kv-val">
-                  {previewPayload.explanation
-                    ? `${previewPayload.explanation.target_class} · 1,000 samples · Peak ${previewPayload.explanation.peak_activation_time_s}s`
-                    : "Excluded (Summary mode)"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Authenticated Additional Data (AAD)</span>
-                <span className="kv-val">schema_version, report_id, record_id, target_class, timestamp_utc</span>
-              </div>
-            </div>
-
-            <details className="code-details">
-              <summary>Inspect Actual Report JSON Payload (Schema v{previewPayload.schema_version})</summary>
-              <pre className="code-pre">
-                {reportType === "full"
-                  ? JSON.stringify(
-                      {
-                        ...previewPayload,
-                        explanation: {
-                          ...previewPayload.explanation,
-                          heatmap: `[1,000 live Grad-CAM values: ${previewPayload.explanation.heatmap.slice(0, 5).join(", ")} ...]`,
-                        },
-                      },
-                      null,
-                      2
-                    )
-                  : JSON.stringify(previewPayload, null, 2)}
-              </pre>
-            </details>
-
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 16 }}>
-              <button
-                className="btn btn-teal"
-                onClick={handleEncryptedTransmission}
-                disabled={isTransmitting || !canTransmit}
-              >
-                <Lock size={14} />
-                {isTransmitting ? "Transmitting..." : "Encrypt & Transmit"}
-              </button>
-              <button
-                className="btn btn-outline"
-                onClick={handlePlaintextTransmission}
-                disabled={isTransmitting || !canTransmit}
-              >
-                <Send size={14} />
-                Transmit Plaintext Baseline
-              </button>
-            </div>
-          </>
-        )}
-      </SectionCard>
-
-      {/* Live Results & Adversarial Testing */}
+      {/* Primary Sharing Workflow: 1. Prepare & Encrypt | 2. Verify & Decrypt */}
       <div className="two-col-grid">
         <SectionCard
-          title="2. Encrypted Envelope &amp; Attack Demonstrations"
-          subtitle="Ciphertext, 96-bit nonce, and AAD stay in transit; secret keys remain strictly on the server."
+          title="1. Prepare &amp; Encrypt Report"
+          subtitle="Package live analysis results into an authenticated AES-256-GCM envelope."
+          headerRight={
+            <div className="segmented-group">
+              <button
+                className={`seg-btn ${reportType === "summary" ? "active" : ""}`}
+                onClick={() => {
+                  setReportType("summary");
+                  clearTransientResults();
+                }}
+              >
+                Summary
+              </button>
+              <button
+                className={`seg-btn ${reportType === "full" ? "active" : ""}`}
+                onClick={() => {
+                  setReportType("full");
+                  clearTransientResults();
+                }}
+              >
+                Full Explainable
+              </button>
+            </div>
+          }
         >
-          {encryptedEnvelope ? (
+          {!hasMatchingPrediction ? (
+            <EmptyState
+              title="Live Prediction Data Required"
+              description="Run inference in ECG Analysis first; synthetic fallback values are disabled."
+              actionLabel="Go to ECG Analysis"
+              onAction={() => onNavigate("analysis")}
+            />
+          ) : reportType === "full" && !hasMatchingExplanation ? (
+            <EmptyState
+              title="Live Grad-CAM Explanation Required"
+              description={`Generate a Grad-CAM explanation for ${activeRecord.record_id} in ECG Analysis, or switch to Summary mode.`}
+              actionLabel="Go to ECG Analysis"
+              onAction={() => onNavigate("analysis")}
+            />
+          ) : (
             <>
-              <div className="notice-banner success" style={{ marginBottom: 12 }}>
-                <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-                <div>
-                  <strong>1. Encryption Confirmed (POST /reports/encrypt):</strong> Fresh 96-bit nonce
-                  and AES-256-GCM ciphertext generated on the server.
-                </div>
-              </div>
-
               <div className="kv-list">
                 <div className="kv-row">
-                  <span className="kv-key">Envelope Schema</span>
-                  <span className="kv-val">{encryptedEnvelope.schema_version}</span>
+                  <span className="kv-key">Record Identifier</span>
+                  <span className="kv-val">{previewPayload.record_id}</span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-key">96-bit Nonce (Base64)</span>
-                  <span className="kv-val" style={{ fontFamily: "var(--mono)", fontSize: 12 }}>
-                    {encryptedEnvelope.nonce_b64}
+                  <span className="kv-key">Positive Predictions (≥ 0.50)</span>
+                  <span className="kv-val">
+                    {Object.entries(previewPayload.predictions)
+                      .filter(([, v]) => v)
+                      .map(([k]) => k)
+                      .join(", ") || "None"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-key">Grad-CAM Explanation</span>
+                  <span className="kv-val">
+                    {previewPayload.explanation
+                      ? `${previewPayload.explanation.target_class} (1,000 samples · Peak ${previewPayload.explanation.peak_activation_time_s}s)`
+                      : "Excluded (Summary mode)"}
                   </span>
                 </div>
               </div>
 
               <details className="code-details">
-                <summary>Inspect Envelope Ciphertext &amp; AAD (Base64)</summary>
+                <summary>Inspect Report Payload (Schema v{previewPayload.schema_version})</summary>
                 <pre className="code-pre">
-                  {JSON.stringify(encryptedEnvelope, null, 2)}
+                  {reportType === "full"
+                    ? JSON.stringify(
+                        {
+                          ...previewPayload,
+                          explanation: {
+                            ...previewPayload.explanation,
+                            heatmap: `[1,000 live Grad-CAM values: ${previewPayload.explanation.heatmap.slice(0, 5).join(", ")} ...]`,
+                          },
+                        },
+                        null,
+                        2
+                      )
+                    : JSON.stringify(previewPayload, null, 2)}
                 </pre>
               </details>
 
               <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 16 }}>
                 <button
-                  className="btn btn-danger-outline"
-                  onClick={handleTamperAttack}
-                  disabled={isTransmitting || !backendOnline}
+                  className="btn btn-teal"
+                  onClick={handleEncryptedTransmission}
+                  disabled={isTransmitting || !canTransmit}
                 >
-                  <Flame size={14} />
-                  Simulate Ciphertext Bit-Flip
-                </button>
-                <button
-                  className="btn btn-danger-outline"
-                  onClick={handleReplayAttack}
-                  disabled={isTransmitting || !backendOnline}
-                >
-                  <RefreshCw size={14} />
-                  Simulate Replay Attack
-                </button>
-                <button
-                  className="btn btn-danger-outline"
-                  onClick={handleInvalidEnvelopeAttack}
-                  disabled={isTransmitting || !backendOnline}
-                >
-                  <AlertTriangle size={14} />
-                  Simulate Invalid Envelope
+                  <Lock size={14} />
+                  {isTransmitting ? "Encrypting & Sending..." : "Encrypt & Transmit"}
                 </button>
               </div>
-            </>
-          ) : (
-            <EmptyState
-              title="No Encrypted Envelope in Transit"
-              description="Click 'Encrypt & Transmit' above to inspect the generated envelope and test ciphertext tampering, replay, or invalid envelope rejection."
-            />
-          )}
 
-          {attackResult && (
-            <div className={`notice-banner ${attackResult.blocked ? "danger" : "warning"}`} style={{ marginTop: 14 }}>
-              <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>
-                <strong>{attackResult.title}</strong>
-                <div>{attackResult.detail}</div>
-                {attackResult.blocked && (
-                  <div style={{ marginTop: 4, fontWeight: 600 }}>
-                    Decryption aborted — 0 bytes of plaintext released.
+              {encryptedEnvelope && (
+                <div style={{ marginTop: 14 }}>
+                  <div className="notice-banner success">
+                    <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <div>
+                      <strong>Encrypted (AES-256-GCM):</strong> Fresh 96-bit nonce generated; secret
+                      keys remain strictly on the server.
+                    </div>
                   </div>
-                )}
-              </div>
-            </div>
+                  <details className="code-details">
+                    <summary>Inspect Encrypted Envelope (Nonce, Ciphertext, AAD)</summary>
+                    <pre className="code-pre">
+                      {JSON.stringify(encryptedEnvelope, null, 2)}
+                    </pre>
+                  </details>
+                </div>
+              )}
+            </>
           )}
         </SectionCard>
 
         <SectionCard
-          title="3. Receiver Verification, Receipt &amp; Decryption"
-          subtitle="Ingestion receipt from POST /reports/ingest and server-side decryption via POST /reports/decrypt."
+          title="2. Receiver Verification &amp; Decryption"
+          subtitle="Inspect receiver confirmation, overhead metrics, and server-side decryption."
         >
           {transmissionError && (
             <ErrorState title="Transmission Error" description={transmissionError} />
@@ -636,62 +540,61 @@ export default function SecureReportsView({
 
           {!transmissionError && !serverReceipt && (
             <EmptyState
-              title="Awaiting Receiver Confirmation"
-              description="Transmit an encrypted or plaintext report to inspect the receiver's verification receipt and application-body sizes."
+              title="Awaiting Transmission"
+              description="Click 'Encrypt & Transmit' to send the report and inspect the receiver's verification receipt."
             />
           )}
 
           {liveMetrics && (
             <div className="metrics-grid-3" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginBottom: 14 }}>
               <MetricCard
-                label="Plaintext Report Body"
+                label="Plaintext Body"
                 value={`${liveMetrics.plainBytes.toLocaleString()} B`}
-                caption="Serialized JSON body"
+                caption="JSON payload size"
               />
               <MetricCard
-                label="Sent Application Body"
+                label="Transmitted Body"
                 value={`${liveMetrics.appBodyBytes.toLocaleString()} B`}
-                caption={`+${liveMetrics.overheadPct}% vs plaintext body`}
+                caption={`+${liveMetrics.overheadPct}% overhead`}
               />
               <MetricCard
-                label="Client Observed Round-Trip"
+                label="Loopback Round-Trip"
                 value={`${liveMetrics.totalRoundtripMs} ms`}
-                caption="Local HTTP loopback (not Internet)"
+                caption="Local HTTP (not Internet)"
               />
               <MetricCard
                 label="Receiver Processing"
                 value={`${liveMetrics.serverProcMs} ms`}
-                caption="Server verify, decrypt & validate"
+                caption="Verify, decrypt & validate"
               />
             </div>
           )}
 
           {serverReceipt && (
             <>
-              <div className="notice-banner success" style={{ marginBottom: 10 }}>
+              <div className="notice-banner success" style={{ marginBottom: 12 }}>
                 <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
-                  <strong>2. Receiver Ingestion Confirmed (HTTP 200):</strong>{" "}
-                  Report <code style={{ fontFamily: "var(--mono)" }}>{serverReceipt.report_id}</code> accepted as{" "}
-                  <strong>{serverReceipt.payload_type}</strong>.
+                  <strong>Receiver Accepted (HTTP 200):</strong>{" "}
+                  <code style={{ fontFamily: "var(--mono)" }}>{serverReceipt.report_id}</code> ({serverReceipt.payload_type})
                 </div>
               </div>
 
               <div className="kv-list" style={{ marginBottom: 10 }}>
                 <div className="kv-row">
-                  <span className="kv-key">3a. Cryptographic Auth (AEAD Tag)</span>
+                  <span className="kv-key">Cryptographic Auth (AEAD)</span>
                   <span className="kv-val">
                     {serverReceipt.verification?.cryptographic_auth ? "Verified (AES-256-GCM)" : "Not Encrypted (Plaintext Baseline)"}
                   </span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-key">3b. Semantic AAD Consistency</span>
+                  <span className="kv-key">Semantic AAD Consistency</span>
                   <span className="kv-val">
                     {serverReceipt.verification?.semantic_consistency ? "Verified" : "Failed"}
                   </span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-key">3c. Freshness &amp; Replay Check</span>
+                  <span className="kv-key">Freshness &amp; Replay Check</span>
                   <span className="kv-val">
                     {serverReceipt.verification?.freshness_verified ? "Verified (In-memory cache)" : "Failed"}
                   </span>
@@ -699,14 +602,14 @@ export default function SecureReportsView({
               </div>
 
               <details className="code-details">
-                <summary>Actual Receiver Receipt JSON</summary>
+                <summary>Inspect Receiver Receipt JSON</summary>
                 <pre className="code-pre">{JSON.stringify(serverReceipt, null, 2)}</pre>
               </details>
 
               {encryptedEnvelope && (
                 <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border-light)" }}>
                   <button
-                    className="btn btn-blue"
+                    className="btn btn-navy"
                     onClick={handleDecryptAndInspect}
                     disabled={isDecrypting || !backendOnline}
                   >
@@ -729,13 +632,12 @@ export default function SecureReportsView({
               <div className="notice-banner success" style={{ marginBottom: 8 }}>
                 <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
-                  <strong>4. Decryption Confirmed (POST /reports/decrypt):</strong> Authenticated
-                  plaintext recovered on the backend without exposing keys to the browser.
+                  <strong>Decryption Confirmed:</strong> Authenticated report recovered on the backend.
                 </div>
               </div>
 
               <details className="code-details" open>
-                <summary>Decrypted Report Returned by Backend</summary>
+                <summary>Decrypted Report JSON</summary>
                 <pre className="code-pre">
                   {decryptedReport.explanation?.heatmap
                     ? JSON.stringify(
@@ -757,71 +659,129 @@ export default function SecureReportsView({
         </SectionCard>
       </div>
 
-      {/* Verified Phase 2 Benchmark Reference & Scope Disclosures */}
+      {/* Separated Research Security Demonstrations */}
       <SectionCard
-        title="Verified Phase 2 Benchmark Reference (2,000 Transmission Trials + 500 Attack Trials)"
-        subtitle="Directly observed measurements from reports/transmission_benchmark_summary.json over local HTTP loopback."
+        title="Security &amp; Tamper Demonstrations"
+        subtitle="Controlled research tests demonstrating AES-GCM tag rejection, replay defense, invalid envelope rejection, and plaintext comparison."
       >
-        <div style={{ overflowX: "auto" }}>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Configuration (n=500 each)</th>
-                <th>App Body Size</th>
-                <th>App Body Overhead</th>
-                <th>Pure Crypto Mean</th>
-                <th>Observed E2E Mean</th>
-                <th>E2E Delta vs Plaintext</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Summary Plaintext</td>
-                <td>650 B</td>
-                <td>0.0%</td>
-                <td>—</td>
-                <td>3.0511 ms</td>
-                <td>—</td>
-              </tr>
-              <tr>
-                <td>Summary Encrypted</td>
-                <td>1,218 B</td>
-                <td>+87.38%</td>
-                <td>0.0618 ms</td>
-                <td>3.2779 ms</td>
-                <td>+0.2268 ms (+7.43%)</td>
-              </tr>
-              <tr>
-                <td>Full Explainable Plaintext</td>
-                <td>5,561 B</td>
-                <td>0.0%</td>
-                <td>—</td>
-                <td>3.9337 ms</td>
-                <td>—</td>
-              </tr>
-              <tr>
-                <td>Full Explainable Encrypted</td>
-                <td>7,762 B</td>
-                <td>+39.58%</td>
-                <td>0.0969 ms</td>
-                <td>4.2558 ms</td>
-                <td>+0.3221 ms (+8.19%)</td>
-              </tr>
-            </tbody>
-          </table>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <button
+            className="btn btn-danger-outline"
+            onClick={handleTamperAttack}
+            disabled={isTransmitting || !backendOnline || !encryptedEnvelope}
+            title={encryptedEnvelope ? "Flip 1 character in the ciphertext and re-send" : "Encrypt & transmit a report first"}
+          >
+            <Flame size={14} />
+            Simulate Ciphertext Bit-Flip
+          </button>
+          <button
+            className="btn btn-danger-outline"
+            onClick={handleReplayAttack}
+            disabled={isTransmitting || !backendOnline || !encryptedEnvelope}
+            title={encryptedEnvelope ? "Re-send the already-accepted encrypted envelope" : "Encrypt & transmit a report first"}
+          >
+            <RefreshCw size={14} />
+            Simulate Replay Attack
+          </button>
+          <button
+            className="btn btn-danger-outline"
+            onClick={handleInvalidEnvelopeAttack}
+            disabled={isTransmitting || !backendOnline || !encryptedEnvelope}
+            title={encryptedEnvelope ? "Send a malformed 5-byte nonce" : "Encrypt & transmit a report first"}
+          >
+            <AlertTriangle size={14} />
+            Simulate Invalid Envelope
+          </button>
+          <button
+            className="btn btn-outline"
+            onClick={handlePlaintextTransmission}
+            disabled={isTransmitting || !canTransmit}
+          >
+            <Send size={14} />
+            Transmit Plaintext Baseline
+          </button>
         </div>
 
-        <div className="notice-banner blue" style={{ marginTop: 14 }}>
-          <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-          <div>
-            <strong>Measurement &amp; Security Scope:</strong> Payload sizes measure serialized HTTP
-            application bodies only (excluding HTTP, TCP/IP, and link-layer headers). Latency
-            measurements reflect local HTTP loopback on Windows 11, not public Internet conditions.
-            The 100.0% (500/500) rejection rate applies strictly to the five tested synthetic attack
-            classes and does not claim universal security. Replay protection uses a single-process
-            in-memory cache.
+        {!encryptedEnvelope && (
+          <p style={{ margin: "10px 0 0", fontSize: 12.5, color: "var(--text-muted)" }}>
+            Encrypt &amp; transmit a report above to enable ciphertext tampering, replay, and invalid-envelope tests.
+          </p>
+        )}
+
+        {attackResult && (
+          <div className={`notice-banner ${attackResult.blocked ? "danger" : "warning"}`} style={{ marginTop: 14 }}>
+            <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <strong>{attackResult.title}:</strong> {attackResult.detail}
+              {attackResult.blocked && (
+                <div style={{ marginTop: 4, fontWeight: 600 }}>
+                  Decryption aborted — 0 bytes of plaintext released.
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        )}
+
+        <details className="code-details" style={{ marginTop: 16 }}>
+          <summary>Verified Phase 2 Benchmark Reference (2,000 Loopback Trials + 500 Attack Trials)</summary>
+          <div style={{ overflowX: "auto", marginTop: 10 }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Configuration (n=500 each)</th>
+                  <th>App Body Size</th>
+                  <th>App Body Overhead</th>
+                  <th>Pure Crypto Mean</th>
+                  <th>Observed E2E Mean</th>
+                  <th>E2E Delta vs Plaintext</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Summary Plaintext</td>
+                  <td>650 B</td>
+                  <td>0.0%</td>
+                  <td>—</td>
+                  <td>3.0511 ms</td>
+                  <td>—</td>
+                </tr>
+                <tr>
+                  <td>Summary Encrypted</td>
+                  <td>1,218 B</td>
+                  <td>+87.38%</td>
+                  <td>0.0618 ms</td>
+                  <td>3.2779 ms</td>
+                  <td>+0.2268 ms (+7.43%)</td>
+                </tr>
+                <tr>
+                  <td>Full Explainable Plaintext</td>
+                  <td>5,561 B</td>
+                  <td>0.0%</td>
+                  <td>—</td>
+                  <td>3.9337 ms</td>
+                  <td>—</td>
+                </tr>
+                <tr>
+                  <td>Full Explainable Encrypted</td>
+                  <td>7,762 B</td>
+                  <td>+39.58%</td>
+                  <td>0.0969 ms</td>
+                  <td>4.2558 ms</td>
+                  <td>+0.3221 ms (+8.19%)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="notice-banner blue" style={{ marginTop: 12 }}>
+            <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              Payload sizes measure serialized HTTP application bodies only. Latency reflects local
+              HTTP loopback, not public Internet conditions. The 100.0% (500/500) rejection rate
+              applies strictly to the five tested synthetic attack classes. Replay protection uses a
+              single-process in-memory cache.
+            </div>
+          </div>
+        </details>
       </SectionCard>
     </div>
   );

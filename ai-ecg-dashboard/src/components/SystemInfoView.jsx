@@ -7,9 +7,9 @@ export default function SystemInfoView({ backendHealth, backendMetadata }) {
   return (
     <div>
       <PageHeader
-        eyebrow="Methodology & Verified Artifacts"
-        title="System & Research Specifications"
-        description="Authoritative parameters verified directly from docs/data_card.md, reports/model_comparison.json, reports/transmission_benchmark_summary.json, and backend/config.py."
+        eyebrow="Academic Capstone Reference"
+        title="An Explainable Deep Learning Framework for ECG-Based Cardiovascular Disease Detection with Secure Encrypted Medical Data Transmission"
+        description="Verified experimental parameters, validation metrics, and architectural limitations from docs/data_card.md, reports/model_comparison.json, reports/transmission_benchmark_summary.json, and backend/config.py."
       />
 
       <div className="two-col-grid">
@@ -210,11 +210,11 @@ export default function SystemInfoView({ backendHealth, backendMetadata }) {
 
       <SectionCard
         title="9. Benchmark Methodology &amp; 10. System Limitations"
-        subtitle="Accurate experimental boundaries and production constraints"
+        subtitle="Experimental boundaries and production constraints"
       >
         <div className="two-col-grid">
           <div>
-            <h3 style={{ margin: "0 0 8px", fontSize: 13.5, color: "var(--text-primary)" }}>
+            <h3 style={{ margin: "0 0 8px", fontSize: 13.5, color: "var(--navy-primary)" }}>
               Benchmark Methodology (Phase 2)
             </h3>
             <p style={{ margin: 0, fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.6 }}>
@@ -228,7 +228,7 @@ export default function SystemInfoView({ backendHealth, backendMetadata }) {
           </div>
 
           <div>
-            <h3 style={{ margin: "0 0 8px", fontSize: 13.5, color: "var(--text-primary)" }}>
+            <h3 style={{ margin: "0 0 8px", fontSize: 13.5, color: "var(--navy-primary)" }}>
               Documented Limitations
             </h3>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.65 }}>

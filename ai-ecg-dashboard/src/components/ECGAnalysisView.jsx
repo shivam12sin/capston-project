@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { RefreshCw, Sliders, Zap, ArrowRight, Activity, BrainCircuit, Info, Upload, X } from "lucide-react";
+import { Sliders, Zap, ArrowRight, Activity, BrainCircuit, Info, Upload, X } from "lucide-react";
 import { api } from "../services/api";
 import RealECGChart from "./RealECGChart";
 import PageHeader from "./ui/PageHeader";
@@ -50,7 +50,6 @@ function parseAndValidateSignalJson(rawText, fileName) {
     );
   }
 
-  // Validate finite numeric values and normalize orientation to (12, 1000) for RealECGChart
   let normalized;
   if (is12x1000) {
     for (let c = 0; c < 12; c++) {
@@ -124,7 +123,6 @@ export default function ECGAnalysisView({
     ) ||
     null;
 
-  // Ensure displayed results strictly match the currently active record
   const validPrediction =
     predictionResult && activeRecord && predictionResult.record_id === activeRecord.record_id
       ? predictionResult
@@ -158,7 +156,6 @@ export default function ECGAnalysisView({
     setLoadingPred(true);
     setPredError(null);
     setCamError(null);
-    // Invalidate prior Grad-CAM explanation when generating a new prediction
     setExplainResult(null);
 
     try {
@@ -222,16 +219,21 @@ export default function ECGAnalysisView({
   return (
     <div>
       <PageHeader
-        eyebrow="Step-by-Step Clinical Workflow"
-        title="ECG Analysis &amp; Explainability"
-        description="Select a PTB-XL validation sample (or optionally upload a 12-lead JSON signal), run calibrated 5-class AI diagnosis, and inspect 1D Grad-CAM explanations."
+        title="ECG Analysis"
+        description="Inspect 12-lead ECG waveforms, run five-class cardiovascular detection, and review Grad-CAM explanations."
+        actions={
+          <button className="btn btn-navy" onClick={() => onNavigate("reports")}>
+            Review &amp; Prepare Report
+            <ArrowRight size={14} />
+          </button>
+        }
       />
 
       {!backendOnline && (
         <div style={{ marginBottom: 20 }}>
           <ErrorState
             title="Backend Server Offline"
-            description="Cannot load PTB-XL validation records, run inference, or compute Grad-CAM while the FastAPI backend is unreachable."
+            description="Cannot load ECG records, run AI predictions, or compute Grad-CAM explanations while the backend is unreachable."
             onRetry={onRetryInit}
           />
         </div>
@@ -239,14 +241,14 @@ export default function ECGAnalysisView({
 
       {backendOnline && demoLoading && (
         <LoadingState
-          title="Loading PTB-XL Validation Records..."
-          description="Fetching /records/demo from FastAPI backend."
+          title="Loading ECG Records..."
+          description="Fetching sample recordings from the backend."
         />
       )}
 
       {backendOnline && demoError && (
         <ErrorState
-          title="Failed to Load Demo Records"
+          title="Failed to Load Sample Records"
           description={demoError}
           onRetry={onRetryInit}
         />
@@ -254,8 +256,8 @@ export default function ECGAnalysisView({
 
       {backendOnline && !demoLoading && !demoError && demoRecords.length === 0 && !uploadedRecord && (
         <EmptyState
-          title="No Validation Demo Records Available"
-          description="The /records/demo endpoint returned an empty list."
+          title="No Sample Records Available"
+          description="No sample ECG recordings were returned by the backend."
           actionLabel="Retry"
           onAction={onRetryInit}
         />
@@ -263,18 +265,15 @@ export default function ECGAnalysisView({
 
       {(demoRecords.length > 0 || uploadedRecord) && (
         <>
-          {/* Step 1 — Select ECG (Sample Primary + Optional JSON Upload) */}
-          <SectionCard
-            title="Step 1 — Select ECG Sample"
-            subtitle="Primary workflow: choose a pre-approved PTB-XL Fold 9 validation record, or optionally upload a (12, 1000) / (1000, 12) JSON waveform."
-          >
+          {/* Record Selection & Primary Analysis Controls */}
+          <SectionCard>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 16 }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 260 }}>
                 <label
                   htmlFor="analysis-record-select"
                   style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}
                 >
-                  Sample ECG Record
+                  ECG Recording
                 </label>
                 <select
                   id="analysis-record-select"
@@ -290,12 +289,12 @@ export default function ECGAnalysisView({
                 >
                   {uploadedRecord && (
                     <option value="" disabled>
-                      Using uploaded file: {uploadedRecord.record_id}
+                      Uploaded file: {uploadedRecord.record_id}
                     </option>
                   )}
                   {demoRecords.map((r) => (
                     <option key={r.record_id} value={r.record_id}>
-                      {r.record_id} (PTB-XL #{r.ptbxl_ecg_id}) — {r.description}
+                      {r.record_id} — {r.description}
                     </option>
                   ))}
                 </select>
@@ -318,7 +317,7 @@ export default function ECGAnalysisView({
                   title="Optional: upload a JSON file with a (12, 1000) or (1000, 12) numeric array"
                 >
                   <Upload size={14} />
-                  Optional: Upload JSON
+                  Upload JSON
                 </button>
 
                 {uploadedRecord && (
@@ -365,53 +364,53 @@ export default function ECGAnalysisView({
                   marginTop: 14,
                   paddingTop: 12,
                   borderTop: "1px solid var(--border-light)",
-                  fontSize: 12,
+                  fontSize: 12.5,
                   color: "var(--text-muted)",
                 }}
               >
-                <span><strong>Record ID:</strong> {activeRecord.record_id}</span>
+                <span><strong>Record:</strong> {activeRecord.record_id}</span>
                 <span>
                   <strong>Source:</strong>{" "}
                   {activeRecord.ptbxl_ecg_id
-                    ? `PTB-XL #${activeRecord.ptbxl_ecg_id} (Fold 9)`
+                    ? `PTB-XL #${activeRecord.ptbxl_ecg_id}`
                     : activeRecord.description}
                 </span>
-                <span><strong>Sampling Rate:</strong> {activeRecord.sampling_rate_hz} Hz</span>
-                <span><strong>Length:</strong> {activeRecord.num_samples} samples (10.0s)</span>
-                <span><strong>Leads:</strong> {activeRecord.leads?.join(", ")}</span>
+                <span><strong>Rate:</strong> {activeRecord.sampling_rate_hz} Hz</span>
+                <span><strong>Duration:</strong> 10.0s ({activeRecord.num_samples} samples)</span>
               </div>
             )}
           </SectionCard>
 
-          {/* Step 2 — AI Diagnosis & 12-Lead Waveform */}
-          <div className="analysis-grid">
-            <SectionCard
-              title="12-Lead ECG Waveform"
-              subtitle={
-                validExplanation
-                  ? `Showing 100 Hz trace with ${validExplanation.target_class} Grad-CAM overlay (Peak: ${validExplanation.peak_activation_time_s}s).`
-                  : "Digitized 100 Hz trace. Generate Grad-CAM in Step 3 to overlay model attention."
-              }
-            >
-              {activeRecord ? (
-                <RealECGChart
-                  waveform={activeRecord.waveform}
-                  heatmap={validExplanation ? validExplanation.heatmap : null}
-                  targetClass={validExplanation ? validExplanation.target_class : null}
-                  peakTime={validExplanation ? validExplanation.peak_activation_time_s : null}
-                  recordId={activeRecord.record_id}
-                />
-              ) : (
-                <EmptyState
-                  title="No Record Selected"
-                  description="Choose a validation record in Step 1 to inspect its 12-lead waveform."
-                />
-              )}
-            </SectionCard>
+          {/* Full-Width 12-Lead ECG Waveform Focus */}
+          <SectionCard
+            title="12-Lead ECG Waveform"
+            subtitle={
+              validExplanation
+                ? `100 Hz trace with ${validExplanation.target_class} Grad-CAM overlay (Peak at ${validExplanation.peak_activation_time_s}s).`
+                : "Digitized 100 Hz 12-lead recording. Switch lead groups or focus on a single lead."
+            }
+          >
+            {activeRecord ? (
+              <RealECGChart
+                waveform={activeRecord.waveform}
+                heatmap={validExplanation ? validExplanation.heatmap : null}
+                targetClass={validExplanation ? validExplanation.target_class : null}
+                peakTime={validExplanation ? validExplanation.peak_activation_time_s : null}
+                recordId={activeRecord.record_id}
+              />
+            ) : (
+              <EmptyState
+                title="No Record Selected"
+                description="Choose a sample ECG recording above to inspect its 12-lead waveform."
+              />
+            )}
+          </SectionCard>
 
+          {/* Two-Column Results: AI Diagnosis | Grad-CAM Explainability */}
+          <div className="two-col-grid">
             <SectionCard
-              title="Step 2 — AI Diagnosis"
-              subtitle="Distinguishes model probability, binary prediction (≥ 0.50), and dataset ground-truth label."
+              title="AI Prediction Results"
+              subtitle="Five-class probabilities, binary threshold (0.50), and dataset labels."
               headerRight={
                 <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                   {validPrediction?.latency_ms != null && (
@@ -441,7 +440,7 @@ export default function ECGAnalysisView({
               {loadingPred ? (
                 <LoadingState
                   title="Running AI Diagnosis..."
-                  description="Sending request to POST /predict."
+                  description="Analyzing 12-lead waveform via POST /predict."
                 />
               ) : predError ? (
                 <ErrorState
@@ -483,7 +482,7 @@ export default function ECGAnalysisView({
 
                           <div className="class-badges-row">
                             <span className={`tag-pill ${isPredPos ? "teal" : "neutral"}`}>
-                              Binary Prediction: {isPredPos ? "Positive (≥ 0.50)" : "Negative (< 0.50)"}
+                              Prediction: {isPredPos ? "Positive (≥ 0.50)" : "Negative (< 0.50)"}
                             </span>
                             {gtVal !== undefined && (
                               <span className={`tag-pill ${gtVal ? "amber" : "neutral"}`}>
@@ -498,31 +497,42 @@ export default function ECGAnalysisView({
 
                   <div className="notice-banner warning" style={{ marginTop: 14 }}>
                     <div>
-                      <strong>Interpretation Note:</strong>{" "}
+                      <strong>Note:</strong>{" "}
                       {activeRecord?.is_uploaded
                         ? "Uploaded JSON signals have no dataset ground-truth labels."
-                        : "Dataset ground-truth labels reflect PTB-XL benchmark annotations, not a confirmed clinical diagnosis."}{" "}
-                      Model: {validPrediction.model_name}.
+                        : "Dataset labels reflect PTB-XL annotations, not a confirmed clinical diagnosis."}
                     </div>
                   </div>
                 </>
               ) : (
                 <EmptyState
                   title="Ready for AI Diagnosis"
-                  description="Click 'Analyze ECG' in Step 1 (or below) to run POST /predict for the active record."
+                  description="Click 'Analyze ECG' above to run five-class classification for this recording."
                   actionLabel={backendOnline && activeRecord ? "Analyze ECG" : undefined}
                   onAction={backendOnline && activeRecord ? () => runPrediction(applyCalibration) : undefined}
                 />
               )}
             </SectionCard>
-          </div>
 
-          {/* Step 3 — Explainability (1D Grad-CAM) */}
-          <SectionCard
-            title="Step 3 — Explainability (1D Grad-CAM)"
-            subtitle="Select a diagnostic target class and compute Conv4 gradient-weighted temporal activation over the 12-lead ECG."
-            headerRight={
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+            {/* Dedicated Grad-CAM Explainability Section */}
+            <SectionCard
+              title="Grad-CAM Explainability"
+              subtitle="Select a target class to highlight influential waveform regions."
+              headerRight={
+                <button
+                  className="btn btn-navy btn-sm"
+                  onClick={() => runGradcam(targetClass)}
+                  disabled={loadingCam || !backendOnline || !activeRecord}
+                >
+                  <BrainCircuit size={13} className={loadingCam ? "spin" : ""} />
+                  {loadingCam ? "Generating..." : "Generate Grad-CAM"}
+                </button>
+              }
+            >
+              <div style={{ marginBottom: 14 }}>
+                <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", marginBottom: 6 }}>
+                  Target Class
+                </span>
                 <div className="segmented-group" role="group" aria-label="Target class for Grad-CAM">
                   {CLASSES.map((c) => (
                     <button
@@ -539,68 +549,52 @@ export default function ECGAnalysisView({
                     </button>
                   ))}
                 </div>
-
-                <button
-                  className="btn btn-blue"
-                  onClick={() => runGradcam(targetClass)}
-                  disabled={loadingCam || !backendOnline || !activeRecord}
-                >
-                  <BrainCircuit size={14} className={loadingCam ? "spin" : ""} />
-                  {loadingCam ? "Generating Grad-CAM..." : "Generate Grad-CAM"}
-                </button>
               </div>
-            }
-          >
-            {loadingCam ? (
-              <LoadingState
-                title="Computing 1D Grad-CAM Attribution..."
-                description={`Backpropagating ${targetClass} logit gradients to Conv4 feature maps via POST /explain.`}
-              />
-            ) : camError ? (
-              <ErrorState
-                title="Grad-CAM Generation Failed"
-                description={camError}
-                onRetry={() => runGradcam(targetClass)}
-              />
-            ) : validExplanation ? (
-              <>
-                <div className="metrics-grid-3">
-                  <MetricCard
-                    label="Explained Target Class"
-                    value={validExplanation.target_class}
-                    caption={CLASSES.find((c) => c.code === validExplanation.target_class)?.name}
-                  />
-                  <MetricCard
-                    label="Peak Activation Time"
-                    value={`${validExplanation.peak_activation_time_s}s`}
-                    caption={
-                      peakIndex !== undefined
-                        ? `Sample index ${peakIndex} of ${validExplanation.heatmap.length}`
-                        : "10.0s window"
-                    }
-                  />
-                  <MetricCard
-                    label="Top Activating Lead"
-                    value={topLead ? `Lead ${topLead.lead}` : "Unavailable"}
-                    caption={
-                      topLead
-                        ? `Window energy score: ${topLead.energy_score}`
-                        : "Not returned by backend"
-                    }
-                  />
-                </div>
 
-                <div className="two-col-grid">
-                  <div>
-                    <h3 style={{ margin: "0 0 10px", fontSize: 13.5, color: "var(--text-primary)" }}>
-                      Top Activating Leads (±0.5s Peak Window)
-                    </h3>
-                    {topLeads.length > 0 ? (
+              {loadingCam ? (
+                <LoadingState
+                  title="Computing 1D Grad-CAM..."
+                  description={`Generating temporal activation map for ${targetClass}.`}
+                />
+              ) : camError ? (
+                <ErrorState
+                  title="Grad-CAM Generation Failed"
+                  description={camError}
+                  onRetry={() => runGradcam(targetClass)}
+                />
+              ) : validExplanation ? (
+                <>
+                  <div className="metrics-grid-3" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginBottom: 14 }}>
+                    <MetricCard
+                      label="Peak Activation"
+                      value={`${validExplanation.peak_activation_time_s}s`}
+                      caption={
+                        peakIndex !== undefined
+                          ? `Sample ${peakIndex} of ${validExplanation.heatmap.length}`
+                          : "10.0s window"
+                      }
+                    />
+                    <MetricCard
+                      label="Top Lead"
+                      value={topLead ? `Lead ${topLead.lead}` : "N/A"}
+                      caption={
+                        topLead
+                          ? `Energy: ${topLead.energy_score}`
+                          : "Not provided"
+                      }
+                    />
+                  </div>
+
+                  {topLeads.length > 0 && (
+                    <div style={{ marginBottom: 14 }}>
+                      <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", marginBottom: 8 }}>
+                        Top Activating Leads (±0.5s Window)
+                      </span>
                       <div className="lead-rank-list">
                         {topLeads.map((item, idx) => (
                           <div className="lead-rank-row" key={item.lead}>
-                            <strong style={{ minWidth: 26, color: "var(--teal-primary)" }}>#{idx + 1}</strong>
-                            <strong style={{ minWidth: 64 }}>Lead {item.lead}</strong>
+                            <strong style={{ minWidth: 24, color: "var(--teal-primary)" }}>#{idx + 1}</strong>
+                            <strong style={{ minWidth: 60 }}>Lead {item.lead}</strong>
                             <div className="lead-energy-bar">
                               <div
                                 className="lead-energy-fill"
@@ -615,64 +609,28 @@ export default function ECGAnalysisView({
                           </div>
                         ))}
                       </div>
-                    ) : (
-                      <EmptyState
-                        title="No Lead Energy Summary"
-                        description="Backend did not return top_activating_leads."
-                      />
-                    )}
-                  </div>
-
-                  <div>
-                    <h3 style={{ margin: "0 0 10px", fontSize: 13.5, color: "var(--text-primary)" }}>
-                      How to Interpret Grad-CAM
-                    </h3>
-                    <div className="notice-banner info" style={{ marginBottom: 10 }}>
-                      <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-                      <div>
-                        Red shaded bands on the 12-lead ECG chart above show where Conv4 activations
-                        most strongly increased the <strong>{validExplanation.target_class}</strong> logit.
-                      </div>
                     </div>
-                    <div className="notice-banner warning">
-                      <div>
-                        <strong>Non-Causality Notice:</strong> Grad-CAM indicates model feature activation
-                        sensitivity and is <strong>not</strong> proof of clinical causality or medical diagnosis.
-                      </div>
+                  )}
+
+                  <div className="notice-banner info">
+                    <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <div>
+                      Shaded bands on the 12-lead chart highlight model feature activation for{" "}
+                      <strong>{validExplanation.target_class}</strong>. This does not establish
+                      clinical causality or prove a diagnosis.
                     </div>
                   </div>
-                </div>
-              </>
-            ) : (
-              <EmptyState
-                title="No Grad-CAM Explanation Generated"
-                description={`Select a target class (${targetClass} selected) and click 'Generate Grad-CAM' to overlay the actual heatmap on the 12-lead ECG above.`}
-                actionLabel={backendOnline && activeRecord ? `Generate Grad-CAM (${targetClass})` : undefined}
-                onAction={backendOnline && activeRecord ? () => runGradcam(targetClass) : undefined}
-              />
-            )}
-          </SectionCard>
-
-          {/* Step 4 — Continue to Reports */}
-          <SectionCard
-            title="Step 4 — Continue"
-            subtitle="Proceed to review the analysis, add optional doctor notes, and prepare a report for encrypted transmission."
-            headerRight={
-              <button className="btn btn-teal" onClick={() => onNavigate("reports")}>
-                <RefreshCw size={0} style={{ display: "none" }} />
-                Review &amp; Prepare Report
-                <ArrowRight size={14} />
-              </button>
-            }
-          >
-            <p style={{ margin: 0, fontSize: 13, color: "var(--text-secondary)" }}>
-              {validPrediction && validExplanation
-                ? `Ready: Live prediction and ${validExplanation.target_class} Grad-CAM explanation for ${activeRecord?.record_id} will carry over to Reports.`
-                : validPrediction
-                ? `Live prediction for ${activeRecord?.record_id} is ready. You can generate a Grad-CAM explanation in Step 3 or proceed to Reports for a Summary report.`
-                : "Run AI Diagnosis in Step 2 before preparing a report."}
-            </p>
-          </SectionCard>
+                </>
+              ) : (
+                <EmptyState
+                  title="No Grad-CAM Generated"
+                  description={`Select a target class (${targetClass}) and click 'Generate Grad-CAM' to overlay attention on the ECG chart above.`}
+                  actionLabel={backendOnline && activeRecord ? `Generate Grad-CAM (${targetClass})` : undefined}
+                  onAction={backendOnline && activeRecord ? () => runGradcam(targetClass) : undefined}
+                />
+              )}
+            </SectionCard>
+          </div>
         </>
       )}
     </div>

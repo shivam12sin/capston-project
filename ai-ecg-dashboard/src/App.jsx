@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Menu, HeartPulse, ArrowLeft } from "lucide-react";
 import Sidebar from "./components/ui/Sidebar";
-import { NAV_ITEMS } from "./constants/navigation";
+import { NAV_ITEMS, SECONDARY_NAV_ITEMS } from "./constants/navigation";
 import StatusIndicator from "./components/ui/StatusIndicator";
 import OverviewView from "./components/OverviewView";
 import ECGAnalysisView from "./components/ECGAnalysisView";
@@ -107,9 +107,7 @@ export default function App() {
     null;
 
   const activeNavLabel =
-    activePage === "system"
-      ? "System & Research"
-      : NAV_ITEMS.find((n) => n.id === activePage)?.label || "Dashboard";
+    [...NAV_ITEMS, ...SECONDARY_NAV_ITEMS].find((n) => n.id === activePage)?.label || "Overview";
 
   return (
     <div className="app-layout">
@@ -135,7 +133,7 @@ export default function App() {
             </button>
             <div style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 700, fontSize: 14 }}>
               <HeartPulse size={17} color="var(--teal-primary)" />
-              <span>AI-ECG · {activeNavLabel}</span>
+              <span>ECG Intelligence · {activeNavLabel}</span>
             </div>
           </div>
 
@@ -149,7 +147,7 @@ export default function App() {
         {/* Desktop Top Bar */}
         <header className="topbar">
           <div className="topbar-meta">
-            <span>ECG Research Workstation</span>
+            <span>ECG Intelligence</span>
             <span>/</span>
             <strong>{activeNavLabel}</strong>
             {activeRecord && (
@@ -177,6 +175,7 @@ export default function App() {
               demoRecords={demoRecords}
               demoError={demoError}
               onRetryInit={initBackend}
+              onSelectRecord={handleSelectRecord}
               onNavigate={setActivePage}
             />
           )}
@@ -250,12 +249,8 @@ export default function App() {
         </main>
 
         <footer className="app-footer">
-          <span>
-            AI-ECG Capstone Research Prototype · PTB-XL v1.0.3 (100 Hz) · Fold 9 Validation
-          </span>
-          <span>
-            Research and educational prototype only — not for clinical diagnostic use
-          </span>
+          <span>ECG Intelligence</span>
+          <span>Research and educational use only. Not intended for clinical diagnosis.</span>
         </footer>
       </div>
     </div>
