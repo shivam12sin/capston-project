@@ -31,6 +31,7 @@ SQLITE_DB_PATH = os.environ.get(
     "SQLITE_DB_PATH",
     os.path.join(PROJECT_ROOT, "data", "ecg_sharing.db"),
 )
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
 SESSION_TTL_HOURS = float(os.environ.get("SESSION_TTL_HOURS", "12"))
 
 # Server Configuration

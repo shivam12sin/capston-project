@@ -1,27 +1,25 @@
+import { NavLink } from "react-router-dom";
 import { HeartPulse, X } from "lucide-react";
 import StatusIndicator from "./StatusIndicator";
-import { NAV_ITEMS, SECONDARY_NAV_ITEMS } from "../../constants/navigation";
+import { NAV_ITEMS, SHARING_NAV_ITEMS, SECONDARY_NAV_ITEMS } from "../../constants/navigation";
 
 export default function Sidebar({
-  activePage,
-  onSelectPage,
   backendHealth,
   onRetryHealth,
   mobileOpen,
   onCloseMobile,
 }) {
-  const renderNavButton = ({ id, label, icon: Icon }) => (
-    <button
+  const renderNavLink = ({ id, path, label, icon: Icon }) => (
+    <NavLink
       key={id}
-      className={`nav-link ${activePage === id ? "active" : ""}`}
-      onClick={() => {
-        onSelectPage(id);
-        onCloseMobile();
-      }}
+      to={path}
+      end={path === "/"}
+      className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+      onClick={onCloseMobile}
     >
       <Icon size={17} />
       <span>{label}</span>
-    </button>
+    </NavLink>
   );
 
   return (
@@ -55,14 +53,18 @@ export default function Sidebar({
         </div>
 
         <p className="nav-section-label">Workspace</p>
+        <nav className="sidebar-nav" aria-label="Workspace Navigation">
+          {NAV_ITEMS.map(renderNavLink)}
+        </nav>
 
-        <nav className="sidebar-nav">
-          {NAV_ITEMS.map(renderNavButton)}
+        <p className="nav-section-label" style={{ marginTop: 14 }}>Sharing</p>
+        <nav className="sidebar-nav" aria-label="Sharing Navigation">
+          {SHARING_NAV_ITEMS.map(renderNavLink)}
         </nav>
 
         <div className="sidebar-footer">
           <nav className="sidebar-nav" aria-label="Secondary Navigation">
-            {SECONDARY_NAV_ITEMS.map(renderNavButton)}
+            {SECONDARY_NAV_ITEMS.map(renderNavLink)}
           </nav>
 
           <StatusIndicator

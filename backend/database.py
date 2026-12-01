@@ -1,11 +1,11 @@
 """
-SQLite Persistence Layer for Multi-Doctor Encrypted Report Sharing.
+Database Foundation for ECG Intelligence.
 
-Tables:
-- doctors: registered doctor profiles and salted PBKDF2 password hashes
-- sessions: SHA-256 hashes of opaque bearer tokens with expiration and revocation
-- encrypted_reports: AES-256-GCM encrypted report envelopes (no plaintext medical content)
-- audit_events: security and sharing audit trail (no secrets or decrypted payloads)
+Provides:
+1. SQLAlchemy 2.x DeclarativeBase, engine factory, sessionmaker, and FastAPI `get_db` dependency
+   supporting both SQLite (local development) and PostgreSQL (cloud deployment) via `DATABASE_URL`.
+2. Backward-compatible `sqlite3` helpers (`get_connection`, `init_db`, `write_audit_event`)
+   used by existing auth and multi-doctor sharing routes.
 """
 
 import os
@@ -14,7 +14,14 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Iterator, Optional
 
-from backend.config import SQLITE_DB_PATH
+from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+from backend.config import DATABASE_URL, SQLITE_DB_PATH
+
+
+class Base(DeclarativeBase):
+    """Base class for all SQLAlchemy 2.x ORM models."""
 
 
 def get_db_path() -> str:
@@ -22,9 +29,72 @@ def get_db_path() -> str:
     return os.environ.get("SQLITE_DB_PATH", SQLITE_DB_PATH)
 
 
+def get_database_url() -> str:
+    """Resolve SQLAlchemy connection URL from `DATABASE_URL` or fallback to `SQLITE_DB_PATH`."""
+    env_url = os.environ.get("DATABASE_URL", DATABASE_URL).strip()
+    if env_url:
+        if env_url.startswith("postgres://"):
+            return "postgresql://" + env_url[len("postgres://") :]
+        return env_url
+    sqlite_path = os.path.abspath(get_db_path())
+    parent_dir = os.path.dirname(sqlite_path)
+    if parent_dir:
+        os.makedirs(parent_dir, exist_ok=True)
+    return f"sqlite:///{sqlite_path}"
+
+
+def build_engine(database_url: Optional[str] = None) -> Engine:
+    """Create a SQLAlchemy Engine configured for SQLite or PostgreSQL."""
+    url = database_url or get_database_url()
+    is_sqlite = url.startswith("sqlite")
+    kwargs = (
+        {"connect_args": {"check_same_thread": False, "timeout": 15.0}}
+        if is_sqlite
+        else {"pool_pre_ping": True}
+    )
+    engine = create_engine(url, future=True, **kwargs)
+
+    if is_sqlite:
+
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_pragmas(dbapi_conn, _connection_record):
+            cursor = dbapi_conn.cursor()
+            cursor.execute("PRAGMA foreign_keys = ON;")
+            cursor.execute("PRAGMA journal_mode = WAL;")
+            cursor.execute("PRAGMA busy_timeout = 10000;")
+            cursor.close()
+
+    return engine
+
+
+def get_session_factory(database_url: Optional[str] = None) -> sessionmaker[Session]:
+    """Create a SQLAlchemy sessionmaker bound to the configured database."""
+    engine = build_engine(database_url)
+    return sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def get_db() -> Iterator[Session]:
+    """FastAPI dependency yielding a scoped SQLAlchemy Session."""
+    session_factory = get_session_factory()
+    db = session_factory()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def init_sqlalchemy_models(database_url: Optional[str] = None) -> Engine:
+    """Import all ORM models and ensure tables exist (for disposable test databases)."""
+    import backend.models  # noqa: F401
+
+    engine = build_engine(database_url)
+    Base.metadata.create_all(bind=engine)
+    return engine
+
+
 @contextmanager
 def get_connection(db_path: Optional[str] = None) -> Iterator[sqlite3.Connection]:
-    """Yield a short-lived SQLite connection with foreign keys and WAL mode enabled."""
+    """Yield a short-lived sqlite3 connection with foreign keys and WAL mode enabled."""
     target_path = db_path or get_db_path()
     parent_dir = os.path.dirname(os.path.abspath(target_path))
     if parent_dir:
@@ -42,7 +112,7 @@ def get_connection(db_path: Optional[str] = None) -> Iterator[sqlite3.Connection
 
 
 def init_db(db_path: Optional[str] = None) -> None:
-    """Create database tables and indexes if they do not exist."""
+    """Create legacy/existing sqlite3 tables and indexes if they do not exist."""
     with get_connection(db_path) as conn:
         with conn:
             conn.executescript(

@@ -1,18 +1,21 @@
 import { useState, useEffect, useCallback } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Menu, HeartPulse, ArrowLeft, LogIn, LogOut, UserCheck } from "lucide-react";
 import Sidebar from "./components/ui/Sidebar";
-import { NAV_ITEMS, SECONDARY_NAV_ITEMS } from "./constants/navigation";
+import { ALL_NAV_ITEMS, PAGE_PATH_BY_ID } from "./constants/navigation";
 import StatusIndicator from "./components/ui/StatusIndicator";
 import OverviewView from "./components/OverviewView";
 import ECGAnalysisView from "./components/ECGAnalysisView";
 import ReportsView from "./components/ReportsView";
 import SecureReportsView from "./components/SecureReportsView";
 import SystemInfoView from "./components/SystemInfoView";
+import FoundationPlaceholderView from "./components/FoundationPlaceholderView";
 import { api, getAuthToken, clearAuthToken } from "./services/api";
 import "./App.css";
 
 export default function App() {
-  const [activePage, setActivePage] = useState("dashboard");
+  const location = useLocation();
+  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [backendHealth, setBackendHealth] = useState({ status: "checking" });
@@ -22,7 +25,7 @@ export default function App() {
   const [demoLoading, setDemoLoading] = useState(true);
   const [demoError, setDemoError] = useState(null);
 
-  // Shared workstation state across ECG Analysis, Reports, and Secure Transmission
+  // Shared workstation state across ECG Analysis, Reports, and Secure Sharing
   const [selectedRecordId, setSelectedRecordId] = useState("");
   const [uploadedRecord, setUploadedRecord] = useState(null);
   const [predictionResult, setPredictionResult] = useState(null);
@@ -31,6 +34,14 @@ export default function App() {
   const [reportType, setReportType] = useState("full");
   const [doctorNotes, setDoctorNotes] = useState("");
   const [currentDoctor, setCurrentDoctor] = useState(null);
+
+  const handleNavigate = useCallback(
+    (pageId) => {
+      const targetPath = PAGE_PATH_BY_ID[pageId] || "/";
+      navigate(targetPath);
+    },
+    [navigate]
+  );
 
   const fetchBackendState = useCallback(async () => {
     try {
@@ -130,14 +141,31 @@ export default function App() {
     ) ||
     null;
 
-  const activeNavLabel =
-    [...NAV_ITEMS, ...SECONDARY_NAV_ITEMS].find((n) => n.id === activePage)?.label || "Overview";
+  const activeNavLabel = location.pathname.startsWith("/patients/")
+    ? "Patient Profile"
+    : ALL_NAV_ITEMS.find((n) => n.path === location.pathname)?.label || "Dashboard";
+
+  const secureSharingElement = (
+    <SecureReportsView
+      key={`${activeRecord?.record_id || "none"}-${currentDoctor?.id || "anon"}`}
+      backendOnline={backendOnline}
+      activeRecord={activeRecord}
+      predictionResult={predictionResult}
+      explainResult={explainResult}
+      reportType={reportType}
+      setReportType={setReportType}
+      doctorNotes={doctorNotes}
+      currentDoctor={currentDoctor}
+      onAuthSuccess={setCurrentDoctor}
+      onLogout={handleLogout}
+      onRetryInit={initBackend}
+      onNavigate={handleNavigate}
+    />
+  );
 
   return (
     <div className="app-layout">
       <Sidebar
-        activePage={activePage}
-        onSelectPage={setActivePage}
         backendHealth={backendHealth}
         onRetryHealth={initBackend}
         mobileOpen={mobileMenuOpen}
@@ -201,7 +229,7 @@ export default function App() {
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
-                onClick={() => setActivePage("secure-reports")}
+                onClick={() => navigate("/shared-with-me")}
               >
                 <LogIn size={13} />
                 Doctor Sign In
@@ -216,87 +244,127 @@ export default function App() {
         </header>
 
         <main className="page-container">
-          {activePage === "dashboard" && (
-            <OverviewView
-              backendHealth={backendHealth}
-              backendMetadata={backendMetadata}
-              demoRecords={demoRecords}
-              demoError={demoError}
-              onRetryInit={initBackend}
-              onSelectRecord={handleSelectRecord}
-              onNavigate={setActivePage}
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <OverviewView
+                  backendHealth={backendHealth}
+                  backendMetadata={backendMetadata}
+                  demoRecords={demoRecords}
+                  demoError={demoError}
+                  onRetryInit={initBackend}
+                  onSelectRecord={handleSelectRecord}
+                  onNavigate={handleNavigate}
+                />
+              }
             />
-          )}
-
-          {activePage === "analysis" && (
-            <ECGAnalysisView
-              backendOnline={backendOnline}
-              demoRecords={demoRecords}
-              demoLoading={demoLoading}
-              demoError={demoError}
-              onRetryInit={initBackend}
-              selectedRecordId={selectedRecordId}
-              setSelectedRecordId={handleSelectRecord}
-              uploadedRecord={uploadedRecord}
-              onUploadRecord={handleUploadRecord}
-              onClearUpload={() => handleSelectRecord(selectedRecordId || demoRecords[0]?.record_id || "")}
-              predictionResult={predictionResult}
-              setPredictionResult={setPredictionResult}
-              targetClass={targetClass}
-              setTargetClass={setTargetClass}
-              explainResult={explainResult}
-              setExplainResult={setExplainResult}
-              onNavigate={setActivePage}
+            <Route
+              path="/patients"
+              element={
+                <FoundationPlaceholderView
+                  title="Patients"
+                  description="Clinic-scoped patient directory and registration."
+                  plannedPhase="Phase 3 (Clinic & Patient Management)"
+                />
+              }
             />
-          )}
-
-          {activePage === "reports" && (
-            <ReportsView
-              backendOnline={backendOnline}
-              activeRecord={activeRecord}
-              predictionResult={predictionResult}
-              explainResult={explainResult}
-              reportType={reportType}
-              setReportType={setReportType}
-              doctorNotes={doctorNotes}
-              setDoctorNotes={setDoctorNotes}
-              onRetryInit={initBackend}
-              onNavigate={setActivePage}
+            <Route
+              path="/patients/:patientId"
+              element={
+                <FoundationPlaceholderView
+                  title="Patient Profile"
+                  description="Patient demographics, ECG studies, and report history."
+                  plannedPhase="Phase 3 (Clinic & Patient Management)"
+                />
+              }
             />
-          )}
-
-          {activePage === "secure-reports" && (
-            <SecureReportsView
-              key={`${activeRecord?.record_id || "none"}-${currentDoctor?.id || "anon"}`}
-              backendOnline={backendOnline}
-              activeRecord={activeRecord}
-              predictionResult={predictionResult}
-              explainResult={explainResult}
-              reportType={reportType}
-              setReportType={setReportType}
-              doctorNotes={doctorNotes}
-              currentDoctor={currentDoctor}
-              onAuthSuccess={setCurrentDoctor}
-              onLogout={handleLogout}
-              onRetryInit={initBackend}
-              onNavigate={setActivePage}
+            <Route
+              path="/studies"
+              element={
+                <FoundationPlaceholderView
+                  title="ECG Studies"
+                  description="Persistent 12-lead ECG study uploads linked to patient records."
+                  plannedPhase="Phase 4 (ECG Study Management)"
+                />
+              }
             />
-          )}
-
-          {activePage === "system" && (
-            <div>
-              <div style={{ marginBottom: 14 }}>
-                <button className="btn btn-outline btn-sm" onClick={() => setActivePage("dashboard")}>
-                  <ArrowLeft size={13} />
-                  Back to Dashboard
-                </button>
-              </div>
-              <SystemInfoView
-                backendHealth={backendHealth}
-                backendMetadata={backendMetadata}
-              />
-            </div>
-          )}
+            <Route
+              path="/analysis"
+              element={
+                <ECGAnalysisView
+                  backendOnline={backendOnline}
+                  demoRecords={demoRecords}
+                  demoLoading={demoLoading}
+                  demoError={demoError}
+                  onRetryInit={initBackend}
+                  selectedRecordId={selectedRecordId}
+                  setSelectedRecordId={handleSelectRecord}
+                  uploadedRecord={uploadedRecord}
+                  onUploadRecord={handleUploadRecord}
+                  onClearUpload={() =>
+                    handleSelectRecord(selectedRecordId || demoRecords[0]?.record_id || "")
+                  }
+                  predictionResult={predictionResult}
+                  setPredictionResult={setPredictionResult}
+                  targetClass={targetClass}
+                  setTargetClass={setTargetClass}
+                  explainResult={explainResult}
+                  setExplainResult={setExplainResult}
+                  onNavigate={handleNavigate}
+                />
+              }
+            />
+            <Route
+              path="/reports"
+              element={
+                <ReportsView
+                  backendOnline={backendOnline}
+                  activeRecord={activeRecord}
+                  predictionResult={predictionResult}
+                  explainResult={explainResult}
+                  reportType={reportType}
+                  setReportType={setReportType}
+                  doctorNotes={doctorNotes}
+                  setDoctorNotes={setDoctorNotes}
+                  onRetryInit={initBackend}
+                  onNavigate={handleNavigate}
+                />
+              }
+            />
+            <Route path="/shared-with-me" element={secureSharingElement} />
+            <Route path="/sent-reports" element={secureSharingElement} />
+            <Route path="/security-audit" element={secureSharingElement} />
+            <Route path="/secure-sharing" element={<Navigate to="/shared-with-me" replace />} />
+            <Route
+              path="/research"
+              element={
+                <div>
+                  <div style={{ marginBottom: 14 }}>
+                    <button className="btn btn-outline btn-sm" onClick={() => navigate("/")}>
+                      <ArrowLeft size={13} />
+                      Back to Dashboard
+                    </button>
+                  </div>
+                  <SystemInfoView
+                    backendHealth={backendHealth}
+                    backendMetadata={backendMetadata}
+                  />
+                </div>
+              }
+            />
+            <Route
+              path="/settings"
+              element={
+                <FoundationPlaceholderView
+                  title="Settings"
+                  description="Account security, clinic preferences, and key management settings."
+                  plannedPhase="Phase 2 (Authentication & Authorization)"
+                />
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
         </main>
 
         <footer className="app-footer">
