@@ -1,21 +1,6 @@
-import {
-  LayoutDashboard,
-  Activity,
-  BrainCircuit,
-  ShieldCheck,
-  BookOpen,
-  HeartPulse,
-  X,
-} from "lucide-react";
+import { HeartPulse, X } from "lucide-react";
 import StatusIndicator from "./StatusIndicator";
-
-export const NAV_ITEMS = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "analysis", label: "ECG Analysis", icon: Activity },
-  { id: "explainability", label: "Explainability", icon: BrainCircuit },
-  { id: "secure-reports", label: "Secure Reports", icon: ShieldCheck },
-  { id: "system", label: "System & Research", icon: BookOpen },
-];
+import { NAV_ITEMS } from "../../constants/navigation";
 
 export default function Sidebar({
   activePage,
@@ -40,7 +25,7 @@ export default function Sidebar({
             </div>
             <div>
               <h2 className="brand-title">AI-ECG</h2>
-              <p className="brand-subtitle">Research Workstation</p>
+              <p className="brand-subtitle">Capstone Prototype</p>
             </div>
           </div>
 
@@ -55,7 +40,7 @@ export default function Sidebar({
           )}
         </div>
 
-        <p className="nav-section-label">Workstation</p>
+        <p className="nav-section-label">Workflow</p>
 
         <nav className="sidebar-nav">
           {NAV_ITEMS.map(({ id, label, icon: Icon }) => (

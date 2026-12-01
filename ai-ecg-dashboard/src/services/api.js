@@ -33,7 +33,8 @@ async function request(endpoint, options = {}) {
   } catch (err) {
     if (err.name === "TypeError" && err.message.includes("fetch")) {
       throw new Error(
-        `Cannot connect to backend at ${API_BASE_URL}. Ensure the FastAPI server is running.`
+        `Cannot connect to backend at ${API_BASE_URL}. Ensure the FastAPI server is running.`,
+        { cause: err }
       );
     }
     throw err;

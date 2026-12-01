@@ -1,12 +1,14 @@
 import { useState } from "react";
 import {
   Lock,
+  Unlock,
   Send,
   CheckCircle2,
   ShieldAlert,
   Flame,
   RefreshCw,
   Info,
+  AlertTriangle,
 } from "lucide-react";
 import { api } from "../services/api";
 import PageHeader from "./ui/PageHeader";
@@ -15,22 +17,126 @@ import SectionCard from "./ui/SectionCard";
 import WorkflowStepper from "./ui/WorkflowStepper";
 import { EmptyState, ErrorState } from "./ui/StateFeedback";
 
+function createReportPayload({ activeRecord, predictionResult, explainResult, reportType, isPreview }) {
+  const reportId = isPreview
+    ? "<generated-on-transmit>"
+    : crypto.randomUUID
+    ? crypto.randomUUID()
+    : `rep-${Date.now()}`;
+  const timestampUtc = isPreview ? "<utc-timestamp-on-transmit>" : new Date().toISOString();
+
+  const explanation =
+    reportType === "full"
+      ? {
+          target_class: explainResult.target_class,
+          heatmap: explainResult.heatmap,
+          peak_activation_time_s: explainResult.peak_activation_time_s,
+          top_activating_leads: explainResult.top_lead_summary?.top_activating_leads || [],
+        }
+      : null;
+
+  return {
+    schema_version: "2.0.0",
+    report_id: reportId,
+    record_id: activeRecord.record_id,
+    timestamp_utc: timestampUtc,
+    probabilities: predictionResult.calibrated_probabilities,
+    predictions: predictionResult.predictions,
+    model_metadata: {
+      model_name: predictionResult.model_name,
+      checkpoint_id: "baseline_1dcnn_best.pt",
+      calibrated: true,
+      temperature: 1.113,
+      decision_threshold: predictionResult.decision_threshold,
+      target_labels: ["NORM", "MI", "STTC", "CD", "HYP"],
+    },
+    explanation,
+    disclaimer:
+      "Research and educational prototype only. Not for clinical diagnostic use or patient care decisions.",
+  };
+}
+
+function createAadPayload(reportPayload) {
+  return {
+    schema_version: reportPayload.schema_version,
+    report_id: reportPayload.report_id,
+    record_id: reportPayload.record_id,
+    target_class: reportPayload.explanation?.target_class || "NONE",
+    timestamp_utc: reportPayload.timestamp_utc,
+  };
+}
+
+async function executeEncryptedTransfer(reportPayload, aadPayload) {
+  const tStart = performance.now();
+  const tEnc0 = performance.now();
+  const envelope = await api.encryptReport({ report: reportPayload, aad: aadPayload });
+  const tEnc1 = performance.now();
+  const receipt = await api.ingestReport(envelope);
+  const tEnd = performance.now();
+
+  const plainBytes = new TextEncoder().encode(JSON.stringify(reportPayload)).length;
+  const appBodyBytes = new TextEncoder().encode(JSON.stringify(envelope)).length;
+
+  return {
+    envelope,
+    receipt,
+    metrics: {
+      mode: "AES-256-GCM Encrypted",
+      plainBytes,
+      appBodyBytes,
+      overheadPct: (((appBodyBytes - plainBytes) / plainBytes) * 100).toFixed(1),
+      encryptRoundtripMs: (tEnc1 - tEnc0).toFixed(2),
+      totalRoundtripMs: (tEnd - tStart).toFixed(2),
+      serverProcMs: receipt.processing_time_ms,
+    },
+  };
+}
+
+async function executePlaintextTransfer(reportPayload) {
+  const tStart = performance.now();
+  const receipt = await api.ingestPlaintextReport(reportPayload);
+  const tEnd = performance.now();
+
+  const plainBytes = new TextEncoder().encode(JSON.stringify(reportPayload)).length;
+  return {
+    receipt,
+    metrics: {
+      mode: "Unencrypted Plaintext Baseline",
+      plainBytes,
+      appBodyBytes: plainBytes,
+      overheadPct: "0.0",
+      encryptRoundtripMs: "0.00",
+      totalRoundtripMs: (tEnd - tStart).toFixed(2),
+      serverProcMs: receipt.processing_time_ms,
+    },
+  };
+}
+
 export default function SecureReportsView({
   backendOnline,
   activeRecord,
   predictionResult,
   explainResult,
+  reportType: propReportType,
+  setReportType: propSetReportType,
   onRetryInit,
   onNavigate,
 }) {
-  const [reportType, setReportType] = useState("full"); // "summary" | "full"
+  const [localReportType, setLocalReportType] = useState("full"); // "summary" | "full"
+  const reportType = propReportType || localReportType;
+  const setReportType = propSetReportType || setLocalReportType;
+
   const [isTransmitting, setIsTransmitting] = useState(false);
   const [encryptedEnvelope, setEncryptedEnvelope] = useState(null);
   const [serverReceipt, setServerReceipt] = useState(null);
   const [transmissionError, setTransmissionError] = useState(null);
   const [attackResult, setAttackResult] = useState(null);
   const [liveMetrics, setLiveMetrics] = useState(null);
-  const [lastMode, setLastMode] = useState(null); // "encrypted" | "plaintext" | "tampered" | "replay"
+  const [lastMode, setLastMode] = useState(null); // "encrypted" | "plaintext" | "tampered" | "replay" | "invalid"
+
+  const [isDecrypting, setIsDecrypting] = useState(false);
+  const [decryptedReport, setDecryptedReport] = useState(null);
+  const [decryptError, setDecryptError] = useState(null);
 
   // Verify live data availability — NEVER fabricate predictions or heatmaps
   const hasMatchingPrediction =
@@ -49,85 +155,41 @@ export default function SecureReportsView({
   const canTransmitFull = backendOnline && hasMatchingPrediction && hasMatchingExplanation;
   const canTransmit = reportType === "full" ? canTransmitFull : canTransmitSummary;
 
-  const buildLiveReportPayload = () => {
-    const reportId = crypto.randomUUID ? crypto.randomUUID() : `rep-${Date.now()}`;
-    const timestampUtc = new Date().toISOString();
-
-    const explanation =
-      reportType === "full"
-        ? {
-            target_class: explainResult.target_class,
-            heatmap: explainResult.heatmap,
-            peak_activation_time_s: explainResult.peak_activation_time_s,
-            top_activating_leads: explainResult.top_lead_summary?.top_activating_leads || [],
-          }
-        : null;
-
-    return {
-      schema_version: "2.0.0",
-      report_id: reportId,
-      record_id: activeRecord.record_id,
-      timestamp_utc: timestampUtc,
-      probabilities: predictionResult.calibrated_probabilities,
-      predictions: predictionResult.predictions,
-      model_metadata: {
-        model_name: predictionResult.model_name,
-        checkpoint_id: "baseline_1dcnn_best.pt",
-        calibrated: true,
-        temperature: 1.113,
-        decision_threshold: predictionResult.decision_threshold,
-        target_labels: ["NORM", "MI", "STTC", "CD", "HYP"],
-      },
-      explanation,
-      disclaimer:
-        "Research and educational prototype only. Not for clinical diagnostic use or patient care decisions.",
-    };
+  const clearTransientResults = () => {
+    setEncryptedEnvelope(null);
+    setServerReceipt(null);
+    setTransmissionError(null);
+    setAttackResult(null);
+    setLiveMetrics(null);
+    setLastMode(null);
+    setDecryptedReport(null);
+    setDecryptError(null);
   };
-
-  const buildAadPayload = (reportPayload) => ({
-    schema_version: reportPayload.schema_version,
-    report_id: reportPayload.report_id,
-    record_id: reportPayload.record_id,
-    target_class: reportPayload.explanation?.target_class || "NONE",
-    timestamp_utc: reportPayload.timestamp_utc,
-  });
 
   const handleEncryptedTransmission = async () => {
     if (!canTransmit) return;
     setIsTransmitting(true);
-    setTransmissionError(null);
-    setAttackResult(null);
-    setServerReceipt(null);
-    setEncryptedEnvelope(null);
+    clearTransientResults();
     setLastMode("encrypted");
 
-    const reportPayload = buildLiveReportPayload();
-    const aadPayload = buildAadPayload(reportPayload);
-    const tStart = performance.now();
+    const reportPayload = createReportPayload({
+      activeRecord,
+      predictionResult,
+      explainResult,
+      reportType,
+      isPreview: false,
+    });
+    const aadPayload = createAadPayload(reportPayload);
 
     try {
-      const tEnc0 = performance.now();
-      const envelope = await api.encryptReport({ report: reportPayload, aad: aadPayload });
-      const tEnc1 = performance.now();
+      const { envelope, receipt, metrics } = await executeEncryptedTransfer(
+        reportPayload,
+        aadPayload
+      );
       setEncryptedEnvelope(envelope);
-
-      const receipt = await api.ingestReport(envelope);
-      const tEnd = performance.now();
-
       // Only set receipt after confirmed HTTP 200 response
       setServerReceipt(receipt);
-
-      const plainBytes = new TextEncoder().encode(JSON.stringify(reportPayload)).length;
-      const appBodyBytes = new TextEncoder().encode(JSON.stringify(envelope)).length;
-      setLiveMetrics({
-        mode: "AES-256-GCM Encrypted",
-        plainBytes,
-        appBodyBytes,
-        overheadPct: (((appBodyBytes - plainBytes) / plainBytes) * 100).toFixed(1),
-        encryptRoundtripMs: (tEnc1 - tEnc0).toFixed(2),
-        totalRoundtripMs: (tEnd - tStart).toFixed(2),
-        serverProcMs: receipt.processing_time_ms,
-      });
+      setLiveMetrics(metrics);
     } catch (err) {
       setTransmissionError(err.message);
     } finally {
@@ -138,35 +200,45 @@ export default function SecureReportsView({
   const handlePlaintextTransmission = async () => {
     if (!canTransmit) return;
     setIsTransmitting(true);
-    setTransmissionError(null);
-    setAttackResult(null);
-    setServerReceipt(null);
-    setEncryptedEnvelope(null);
+    clearTransientResults();
     setLastMode("plaintext");
 
-    const reportPayload = buildLiveReportPayload();
-    const tStart = performance.now();
+    const reportPayload = createReportPayload({
+      activeRecord,
+      predictionResult,
+      explainResult,
+      reportType,
+      isPreview: false,
+    });
 
     try {
-      const receipt = await api.ingestPlaintextReport(reportPayload);
-      const tEnd = performance.now();
-
+      const { receipt, metrics } = await executePlaintextTransfer(reportPayload);
       setServerReceipt(receipt);
-
-      const plainBytes = new TextEncoder().encode(JSON.stringify(reportPayload)).length;
-      setLiveMetrics({
-        mode: "Unencrypted Plaintext Baseline",
-        plainBytes,
-        appBodyBytes: plainBytes,
-        overheadPct: "0.0",
-        encryptRoundtripMs: "0.00",
-        totalRoundtripMs: (tEnd - tStart).toFixed(2),
-        serverProcMs: receipt.processing_time_ms,
-      });
+      setLiveMetrics(metrics);
     } catch (err) {
       setTransmissionError(err.message);
     } finally {
       setIsTransmitting(false);
+    }
+  };
+
+  const handleDecryptAndInspect = async () => {
+    if (!encryptedEnvelope || !backendOnline) return;
+    setIsDecrypting(true);
+    setDecryptError(null);
+    setDecryptedReport(null);
+
+    try {
+      const res = await api.decryptReport({
+        nonce_b64: encryptedEnvelope.nonce_b64,
+        ciphertext_b64: encryptedEnvelope.ciphertext_b64,
+        aad_b64: encryptedEnvelope.aad_b64 || "",
+      });
+      setDecryptedReport(res.report);
+    } catch (err) {
+      setDecryptError(err.message);
+    } finally {
+      setIsDecrypting(false);
     }
   };
 
@@ -227,6 +299,36 @@ export default function SecureReportsView({
     }
   };
 
+  const handleInvalidEnvelopeAttack = async () => {
+    if (!encryptedEnvelope) return;
+    setIsTransmitting(true);
+    setAttackResult(null);
+    setTransmissionError(null);
+    setLastMode("invalid");
+
+    const invalidEnvelope = {
+      ...encryptedEnvelope,
+      nonce_b64: "c2hvcnQ=", // 5 bytes instead of required 12-byte 96-bit nonce
+    };
+
+    try {
+      await api.ingestReport(invalidEnvelope);
+      setAttackResult({
+        blocked: false,
+        title: "Unexpected Acceptance",
+        detail: "Malformed/invalid envelope was accepted by receiver.",
+      });
+    } catch (err) {
+      setAttackResult({
+        blocked: true,
+        title: "Invalid Envelope Rejected by Receiver",
+        detail: err.message,
+      });
+    } finally {
+      setIsTransmitting(false);
+    }
+  };
+
   // Visual 6-step pipeline state derived strictly from confirmed server states
   const pipelineSteps = [
     {
@@ -238,7 +340,7 @@ export default function SecureReportsView({
     {
       title: "AES-256-GCM Encrypt",
       description: "Server key + 96-bit nonce + AAD",
-      status: encryptedEnvelope ? "done" : lastMode === "plaintext" ? "" : "",
+      status: encryptedEnvelope ? "done" : "",
       statusLabel: encryptedEnvelope ? "Encrypted" : lastMode === "plaintext" ? "Skipped" : undefined,
     },
     {
@@ -250,13 +352,19 @@ export default function SecureReportsView({
       title: "Auth & Decrypt",
       description: "128-bit AEAD tag check",
       status:
-        lastMode === "tampered" && attackResult?.blocked
+        (lastMode === "tampered" || lastMode === "invalid") && attackResult?.blocked
           ? "failed"
-          : serverReceipt?.verification?.cryptographic_auth
+          : decryptedReport || serverReceipt?.verification?.cryptographic_auth
           ? "done"
           : "",
       statusLabel:
-        lastMode === "tampered" && attackResult?.blocked ? "Tag Rejected" : undefined,
+        lastMode === "tampered" && attackResult?.blocked
+          ? "Tag Rejected"
+          : lastMode === "invalid" && attackResult?.blocked
+          ? "Invalid Envelope"
+          : decryptedReport
+          ? "Decrypted"
+          : undefined,
     },
     {
       title: "Semantic & Replay",
@@ -278,21 +386,29 @@ export default function SecureReportsView({
     },
   ];
 
-  const previewPayload = canTransmit ? buildLiveReportPayload() : null;
+  const previewPayload = canTransmit
+    ? createReportPayload({
+        activeRecord,
+        predictionResult,
+        explainResult,
+        reportType,
+        isPreview: true,
+      })
+    : null;
 
   return (
     <div>
       <PageHeader
         eyebrow="Cryptographic Transmission Evaluation"
         title="Secure Explainable ECG Reports"
-        description="Package live model predictions and Grad-CAM attributions into authenticated AES-256-GCM envelopes, transmit to the receiver, and verify tamper/replay rejection."
+        description="Package live model predictions and Grad-CAM attributions into authenticated AES-256-GCM envelopes, transmit to the receiver, inspect the receipt, and decrypt/verify on the server."
       />
 
       {!backendOnline && (
         <div style={{ marginBottom: 20 }}>
           <ErrorState
             title="Backend Server Offline"
-            description="Encryption, receiver ingestion, and adversarial verification require an active FastAPI server."
+            description="Encryption, receiver ingestion, decryption, and adversarial verification require an active FastAPI server."
             onRetry={onRetryInit}
           />
         </div>
@@ -301,7 +417,7 @@ export default function SecureReportsView({
       {/* Visual 6-Step Transmission Workflow */}
       <SectionCard
         title="Transmission & Verification Pipeline"
-        subtitle="Real-time protocol state across sender preparation, AES-256-GCM encryption, and receiver verification"
+        subtitle="Real-time protocol state derived strictly from confirmed backend responses"
       >
         <WorkflowStepper steps={pipelineSteps} />
       </SectionCard>
@@ -316,10 +432,7 @@ export default function SecureReportsView({
               className={`seg-btn ${reportType === "summary" ? "active" : ""}`}
               onClick={() => {
                 setReportType("summary");
-                setEncryptedEnvelope(null);
-                setServerReceipt(null);
-                setAttackResult(null);
-                setTransmissionError(null);
+                clearTransientResults();
               }}
             >
               Summary Report
@@ -328,10 +441,7 @@ export default function SecureReportsView({
               className={`seg-btn ${reportType === "full" ? "active" : ""}`}
               onClick={() => {
                 setReportType("full");
-                setEncryptedEnvelope(null);
-                setServerReceipt(null);
-                setAttackResult(null);
-                setTransmissionError(null);
+                clearTransientResults();
               }}
             >
               Full Explainable Report
@@ -349,9 +459,9 @@ export default function SecureReportsView({
         ) : reportType === "full" && !hasMatchingExplanation ? (
           <EmptyState
             title="Live Grad-CAM Explanation Required for Full Report"
-            description={`Prediction is ready for ${activeRecord.record_id}, but no matching 1,000-point Grad-CAM explanation is loaded. Generate Grad-CAM on the Explainability page, or switch to Summary Report.`}
-            actionLabel="Go to Explainability"
-            onAction={() => onNavigate("explainability")}
+            description={`Prediction is ready for ${activeRecord.record_id}, but no matching 1,000-point Grad-CAM explanation is loaded. Generate Grad-CAM on the ECG Analysis page, or switch to Summary Report.`}
+            actionLabel="Go to ECG Analysis"
+            onAction={() => onNavigate("analysis")}
           />
         ) : (
           <>
@@ -415,7 +525,7 @@ export default function SecureReportsView({
                 disabled={isTransmitting || !canTransmit}
               >
                 <Lock size={14} />
-                {isTransmitting ? "Transmitting..." : "Encrypt (AES-256-GCM) & Transmit"}
+                {isTransmitting ? "Transmitting..." : "Encrypt & Transmit"}
               </button>
               <button
                 className="btn btn-outline"
@@ -433,11 +543,19 @@ export default function SecureReportsView({
       {/* Live Results & Adversarial Testing */}
       <div className="two-col-grid">
         <SectionCard
-          title="2. Encrypted Envelope & Attack Demonstrations"
+          title="2. Encrypted Envelope &amp; Attack Demonstrations"
           subtitle="Ciphertext, 96-bit nonce, and AAD stay in transit; secret keys remain strictly on the server."
         >
           {encryptedEnvelope ? (
             <>
+              <div className="notice-banner success" style={{ marginBottom: 12 }}>
+                <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  <strong>1. Encryption Confirmed (POST /reports/encrypt):</strong> Fresh 96-bit nonce
+                  and AES-256-GCM ciphertext generated on the server.
+                </div>
+              </div>
+
               <div className="kv-list">
                 <div className="kv-row">
                   <span className="kv-key">Envelope Schema</span>
@@ -475,12 +593,20 @@ export default function SecureReportsView({
                   <RefreshCw size={14} />
                   Simulate Replay Attack
                 </button>
+                <button
+                  className="btn btn-danger-outline"
+                  onClick={handleInvalidEnvelopeAttack}
+                  disabled={isTransmitting || !backendOnline}
+                >
+                  <AlertTriangle size={14} />
+                  Simulate Invalid Envelope
+                </button>
               </div>
             </>
           ) : (
             <EmptyState
               title="No Encrypted Envelope in Transit"
-              description="Run 'Encrypt (AES-256-GCM) & Transmit' above to inspect the generated envelope and test ciphertext tampering or replay rejection."
+              description="Click 'Encrypt & Transmit' above to inspect the generated envelope and test ciphertext tampering, replay, or invalid envelope rejection."
             />
           )}
 
@@ -501,8 +627,8 @@ export default function SecureReportsView({
         </SectionCard>
 
         <SectionCard
-          title="3. Receiver Verification Receipt & Measured Overhead"
-          subtitle="Displayed strictly after confirmed HTTP 200 response from POST /reports/ingest."
+          title="3. Receiver Verification, Receipt &amp; Decryption"
+          subtitle="Ingestion receipt from POST /reports/ingest and server-side decryption via POST /reports/decrypt."
         >
           {transmissionError && (
             <ErrorState title="Transmission Error" description={transmissionError} />
@@ -542,22 +668,91 @@ export default function SecureReportsView({
 
           {serverReceipt && (
             <>
-              <div className="notice-banner success">
+              <div className="notice-banner success" style={{ marginBottom: 10 }}>
                 <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
-                  <strong>Receiver Confirmed Acceptance (HTTP 200)</strong>
-                  <div>
-                    Report ID: <code style={{ fontFamily: "var(--mono)" }}>{serverReceipt.report_id}</code> · Payload Type:{" "}
-                    <strong>{serverReceipt.payload_type}</strong>
-                  </div>
+                  <strong>2. Receiver Ingestion Confirmed (HTTP 200):</strong>{" "}
+                  Report <code style={{ fontFamily: "var(--mono)" }}>{serverReceipt.report_id}</code> accepted as{" "}
+                  <strong>{serverReceipt.payload_type}</strong>.
+                </div>
+              </div>
+
+              <div className="kv-list" style={{ marginBottom: 10 }}>
+                <div className="kv-row">
+                  <span className="kv-key">3a. Cryptographic Auth (AEAD Tag)</span>
+                  <span className="kv-val">
+                    {serverReceipt.verification?.cryptographic_auth ? "Verified (AES-256-GCM)" : "Not Encrypted (Plaintext Baseline)"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-key">3b. Semantic AAD Consistency</span>
+                  <span className="kv-val">
+                    {serverReceipt.verification?.semantic_consistency ? "Verified" : "Failed"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-key">3c. Freshness &amp; Replay Check</span>
+                  <span className="kv-val">
+                    {serverReceipt.verification?.freshness_verified ? "Verified (In-memory cache)" : "Failed"}
+                  </span>
+                </div>
+              </div>
+
+              <details className="code-details">
+                <summary>Actual Receiver Receipt JSON</summary>
+                <pre className="code-pre">{JSON.stringify(serverReceipt, null, 2)}</pre>
+              </details>
+
+              {encryptedEnvelope && (
+                <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border-light)" }}>
+                  <button
+                    className="btn btn-blue"
+                    onClick={handleDecryptAndInspect}
+                    disabled={isDecrypting || !backendOnline}
+                  >
+                    <Unlock size={14} />
+                    {isDecrypting ? "Decrypting on Server..." : "Decrypt & Inspect Verified Report"}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {decryptError && (
+            <div style={{ marginTop: 12 }}>
+              <ErrorState title="Decryption Failed" description={decryptError} />
+            </div>
+          )}
+
+          {decryptedReport && (
+            <div style={{ marginTop: 14 }}>
+              <div className="notice-banner success" style={{ marginBottom: 8 }}>
+                <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  <strong>4. Decryption Confirmed (POST /reports/decrypt):</strong> Authenticated
+                  plaintext recovered on the backend without exposing keys to the browser.
                 </div>
               </div>
 
               <details className="code-details" open>
-                <summary>Actual Receiver Receipt JSON</summary>
-                <pre className="code-pre">{JSON.stringify(serverReceipt, null, 2)}</pre>
+                <summary>Decrypted Report Returned by Backend</summary>
+                <pre className="code-pre">
+                  {decryptedReport.explanation?.heatmap
+                    ? JSON.stringify(
+                        {
+                          ...decryptedReport,
+                          explanation: {
+                            ...decryptedReport.explanation,
+                            heatmap: `[1,000 recovered Grad-CAM values: ${decryptedReport.explanation.heatmap.slice(0, 5).join(", ")} ...]`,
+                          },
+                        },
+                        null,
+                        2
+                      )
+                    : JSON.stringify(decryptedReport, null, 2)}
+                </pre>
               </details>
-            </>
+            </div>
           )}
         </SectionCard>
       </div>

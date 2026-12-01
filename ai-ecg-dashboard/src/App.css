@@ -1126,3 +1126,27 @@
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
+
+@media print {
+  .sidebar,
+  .mobile-header,
+  .topbar,
+  .app-footer,
+  .no-print {
+    display: none !important;
+  }
+
+  .app-layout,
+  .main-area,
+  .page-container {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .section-card {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}

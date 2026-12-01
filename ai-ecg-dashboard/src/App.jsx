@@ -1,17 +1,18 @@
 import { useState, useEffect, useCallback } from "react";
-import { Menu, HeartPulse } from "lucide-react";
-import Sidebar, { NAV_ITEMS } from "./components/ui/Sidebar";
+import { Menu, HeartPulse, ArrowLeft } from "lucide-react";
+import Sidebar from "./components/ui/Sidebar";
+import { NAV_ITEMS } from "./constants/navigation";
 import StatusIndicator from "./components/ui/StatusIndicator";
 import OverviewView from "./components/OverviewView";
 import ECGAnalysisView from "./components/ECGAnalysisView";
-import ExplainabilityView from "./components/ExplainabilityView";
+import ReportsView from "./components/ReportsView";
 import SecureReportsView from "./components/SecureReportsView";
 import SystemInfoView from "./components/SystemInfoView";
 import { api } from "./services/api";
 import "./App.css";
 
 export default function App() {
-  const [activePage, setActivePage] = useState("overview");
+  const [activePage, setActivePage] = useState("dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [backendHealth, setBackendHealth] = useState({ status: "checking" });
@@ -21,71 +22,94 @@ export default function App() {
   const [demoLoading, setDemoLoading] = useState(true);
   const [demoError, setDemoError] = useState(null);
 
-  // Shared workstation state across ECG Analysis, Explainability, and Secure Reports
+  // Shared workstation state across ECG Analysis, Reports, and Secure Transmission
   const [selectedRecordId, setSelectedRecordId] = useState("");
+  const [uploadedRecord, setUploadedRecord] = useState(null);
   const [predictionResult, setPredictionResult] = useState(null);
   const [targetClass, setTargetClass] = useState("MI");
   const [explainResult, setExplainResult] = useState(null);
+  const [reportType, setReportType] = useState("full");
+  const [doctorNotes, setDoctorNotes] = useState("");
 
-  const initBackend = useCallback(async () => {
-    setBackendHealth({ status: "checking" });
-    setDemoLoading(true);
-    setDemoError(null);
-
-    let healthOk = false;
+  const fetchBackendState = useCallback(async () => {
     try {
       const health = await api.getHealth();
       setBackendHealth(health);
-      healthOk = health?.status === "ok";
+      if (health?.status !== "ok") {
+        setDemoLoading(false);
+        return;
+      }
     } catch {
       setBackendHealth({ status: "offline", device: null });
       setDemoLoading(false);
       return;
     }
 
-    if (healthOk) {
-      try {
-        const meta = await api.getMetadata();
-        setBackendMetadata(meta);
-      } catch {
-        setBackendMetadata(null);
-      }
+    try {
+      const meta = await api.getMetadata();
+      setBackendMetadata(meta);
+    } catch {
+      setBackendMetadata(null);
+    }
 
-      try {
-        const records = await api.getDemoRecords();
-        setDemoRecords(records);
-        setSelectedRecordId((prev) => {
-          if (prev && records.some((r) => r.record_id === prev)) return prev;
-          return records.length > 0 ? records[0].record_id : "";
-        });
-      } catch (err) {
-        setDemoRecords([]);
-        setDemoError(err.message);
-      } finally {
-        setDemoLoading(false);
-      }
+    try {
+      const records = await api.getDemoRecords();
+      setDemoRecords(records);
+      setSelectedRecordId((prev) => {
+        if (prev && records.some((r) => r.record_id === prev)) return prev;
+        return records.length > 0 ? records[0].record_id : "";
+      });
+    } catch (err) {
+      setDemoRecords([]);
+      setDemoError(err.message);
+    } finally {
+      setDemoLoading(false);
     }
   }, []);
 
+  const initBackend = useCallback(() => {
+    setBackendHealth({ status: "checking" });
+    setDemoLoading(true);
+    setDemoError(null);
+    return fetchBackendState();
+  }, [fetchBackendState]);
+
   useEffect(() => {
-    initBackend();
-  }, [initBackend]);
+    const timerId = setTimeout(() => {
+      fetchBackendState();
+    }, 0);
+    return () => clearTimeout(timerId);
+  }, [fetchBackendState]);
 
   const handleSelectRecord = (newId) => {
+    setUploadedRecord(null);
     if (newId !== selectedRecordId) {
       setSelectedRecordId(newId);
-      setPredictionResult(null);
-      setExplainResult(null);
     }
+    setPredictionResult(null);
+    setExplainResult(null);
+    setDoctorNotes("");
+  };
+
+  const handleUploadRecord = (rec) => {
+    setUploadedRecord(rec);
+    setPredictionResult(null);
+    setExplainResult(null);
+    setDoctorNotes("");
   };
 
   const backendOnline = backendHealth?.status === "ok";
   const activeRecord =
+    uploadedRecord ||
     demoRecords.find(
       (r) => r.record_id === selectedRecordId || String(r.ptbxl_ecg_id) === selectedRecordId
-    ) || null;
+    ) ||
+    null;
 
-  const activeNavLabel = NAV_ITEMS.find((n) => n.id === activePage)?.label || "Overview";
+  const activeNavLabel =
+    activePage === "system"
+      ? "System & Research"
+      : NAV_ITEMS.find((n) => n.id === activePage)?.label || "Dashboard";
 
   return (
     <div className="app-layout">
@@ -146,7 +170,7 @@ export default function App() {
         </header>
 
         <main className="page-container">
-          {activePage === "overview" && (
+          {activePage === "dashboard" && (
             <OverviewView
               backendHealth={backendHealth}
               backendMetadata={backendMetadata}
@@ -166,19 +190,11 @@ export default function App() {
               onRetryInit={initBackend}
               selectedRecordId={selectedRecordId}
               setSelectedRecordId={handleSelectRecord}
+              uploadedRecord={uploadedRecord}
+              onUploadRecord={handleUploadRecord}
+              onClearUpload={() => handleSelectRecord(selectedRecordId || demoRecords[0]?.record_id || "")}
               predictionResult={predictionResult}
               setPredictionResult={setPredictionResult}
-              onNavigate={setActivePage}
-            />
-          )}
-
-          {activePage === "explainability" && (
-            <ExplainabilityView
-              backendOnline={backendOnline}
-              demoRecords={demoRecords}
-              onRetryInit={initBackend}
-              selectedRecordId={selectedRecordId}
-              setSelectedRecordId={handleSelectRecord}
               targetClass={targetClass}
               setTargetClass={setTargetClass}
               explainResult={explainResult}
@@ -187,22 +203,49 @@ export default function App() {
             />
           )}
 
-          {activePage === "secure-reports" && (
-            <SecureReportsView
+          {activePage === "reports" && (
+            <ReportsView
               backendOnline={backendOnline}
               activeRecord={activeRecord}
               predictionResult={predictionResult}
               explainResult={explainResult}
+              reportType={reportType}
+              setReportType={setReportType}
+              doctorNotes={doctorNotes}
+              setDoctorNotes={setDoctorNotes}
+              onRetryInit={initBackend}
+              onNavigate={setActivePage}
+            />
+          )}
+
+          {activePage === "secure-reports" && (
+            <SecureReportsView
+              key={activeRecord?.record_id || "none"}
+              backendOnline={backendOnline}
+              activeRecord={activeRecord}
+              predictionResult={predictionResult}
+              explainResult={explainResult}
+              reportType={reportType}
+              setReportType={setReportType}
+              doctorNotes={doctorNotes}
               onRetryInit={initBackend}
               onNavigate={setActivePage}
             />
           )}
 
           {activePage === "system" && (
-            <SystemInfoView
-              backendHealth={backendHealth}
-              backendMetadata={backendMetadata}
-            />
+            <div>
+              <div style={{ marginBottom: 14 }}>
+                <button className="btn btn-outline btn-sm" onClick={() => setActivePage("dashboard")}>
+                  <ArrowLeft size={13} />
+                  Back to Dashboard
+                </button>
+              </div>
+              <SystemInfoView
+                backendHealth={backendHealth}
+                backendMetadata={backendMetadata}
+              />
+            </div>
           )}
         </main>
 

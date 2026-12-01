@@ -5,6 +5,7 @@ import {
   ShieldCheck,
   ArrowRight,
   Lock,
+  BookOpen,
 } from "lucide-react";
 import PageHeader from "./ui/PageHeader";
 import MetricCard from "./ui/MetricCard";
@@ -12,35 +13,35 @@ import SectionCard from "./ui/SectionCard";
 import WorkflowStepper from "./ui/WorkflowStepper";
 import { ErrorState } from "./ui/StateFeedback";
 
-const ARCHITECTURE_STEPS = [
+const DOCTOR_WORKFLOW_STEPS = [
   {
-    title: "12-Lead Signal",
-    description: "PTB-XL 100 Hz (12 × 1,000 samples, 10s)",
+    title: "Select Sample ECG",
+    description: "Choose a PTB-XL Fold 9 12-lead recording (100 Hz, 10s)",
     status: "active",
   },
   {
-    title: "Preprocessing",
-    description: "Channel-wise z-score via Folds 1–8 norm_stats",
-    status: "active",
-  },
-  {
-    title: "Baseline 1D CNN",
-    description: "Multi-label logits + Temperature scaling (T=1.113)",
+    title: "AI Diagnosis",
+    description: "Run Baseline 1D CNN across 5 superclasses (T=1.113)",
     status: "active",
   },
   {
     title: "1D Grad-CAM",
-    description: "Conv4 class-specific temporal attribution",
+    description: "Inspect temporal focus and top activating leads",
+    status: "active",
+  },
+  {
+    title: "Review Report",
+    description: "Review findings, add optional notes, export summary",
     status: "active",
   },
   {
     title: "AES-256-GCM",
-    description: "96-bit fresh nonce + AAD metadata binding",
+    description: "Encrypt report with 96-bit nonce and AAD metadata",
     status: "active",
   },
   {
     title: "Receiver Verify",
-    description: "AEAD tag, schema, freshness & replay check",
+    description: "Authenticate, decrypt, and check freshness/replay",
     status: "active",
   },
 ];
@@ -58,19 +59,23 @@ export default function OverviewView({
   return (
     <div>
       <PageHeader
-        eyebrow="Capstone Research Workstation"
+        eyebrow="Dashboard · Research Prototype"
         title="An Explainable Deep Learning Framework for ECG-Based Cardiovascular Disease Detection with Secure Encrypted Medical Data Transmission"
-        description="A research prototype integrating multi-label 12-lead ECG classification, 1D temporal Grad-CAM attribution, probability calibration, and authenticated AES-256-GCM medical report transmission."
+        description="A doctor-facing research prototype demonstrating calibrated 12-lead ECG classification, 1D Grad-CAM explainability, and authenticated AES-256-GCM report transmission."
         actions={
           <>
             <button className="btn btn-teal" onClick={() => onNavigate("analysis")}>
               <Activity size={15} />
-              Open ECG Analysis
+              Start ECG Analysis
               <ArrowRight size={14} />
             </button>
             <button className="btn btn-blue" onClick={() => onNavigate("secure-reports")}>
               <Lock size={15} />
-              Open Secure Reports
+              Secure Transmission
+            </button>
+            <button className="btn btn-outline" onClick={() => onNavigate("system")}>
+              <BookOpen size={15} />
+              System &amp; Research
             </button>
           </>
         }
@@ -124,48 +129,49 @@ export default function OverviewView({
         />
       </div>
 
-      {/* Visual Architecture & Workflow Diagram */}
+      {/* End-to-End Doctor Demonstration Workflow */}
       <SectionCard
-        title="End-to-End System Architecture"
-        subtitle="Verified data flow from 12-lead ECG waveform input to authenticated receiver ingestion"
+        title="Guided Demonstration Workflow"
+        subtitle="End-to-end flow from sample ECG selection to encrypted receiver verification"
       >
-        <WorkflowStepper steps={ARCHITECTURE_STEPS} />
+        <WorkflowStepper steps={DOCTOR_WORKFLOW_STEPS} />
       </SectionCard>
 
-      {/* Dataset, Model & Research Objective */}
+      {/* Dataset, Model & Secondary Link to System & Research */}
       <div className="two-col-grid">
         <SectionCard
           title="Research Objective"
-          subtitle="Core research question and evaluation scope"
+          subtitle="Two core contributions evaluated in this prototype"
         >
           <p style={{ margin: "0 0 12px", fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.6 }}>
-            This project evaluates whether structured explainable ECG reports — containing calibrated
-            multi-label predictions across five diagnostic superclasses and 1,000-point Grad-CAM
-            temporal attributions — can be transmitted confidentially, protected against undetected
-            modification or replay, and recovered accurately with measurable latency and payload overhead.
+            This prototype demonstrates (1) multi-label cardiovascular disease detection across five
+            PTB-XL superclasses (NORM, MI, STTC, CD, HYP) with temporal Grad-CAM explanations, and
+            (2) confidential, tamper-evident report transmission using AES-256-GCM with AAD metadata
+            binding and replay protection.
           </p>
           <div className="notice-banner warning">
             <div>
-              <strong>Research Prototype Notice:</strong> All waveforms in this interface come from
-              pre-approved PTB-XL Fold 9 validation/demo records ({demoRecords.length} loaded). Held-out
-              Fold 10 (2,198 records) remains strictly frozen. This tool is not a clinically validated
-              diagnostic device.
+              <strong>Research Prototype Notice:</strong> Sample records come from pre-approved
+              PTB-XL Fold 9 validation data ({demoRecords.length} loaded). Held-out Fold 10 (2,198
+              records) remains strictly frozen. Not a clinically validated diagnostic system.
             </div>
           </div>
         </SectionCard>
 
         <SectionCard
-          title="Dataset & Model Summary"
-          subtitle="Verified specifications from experiment artifacts"
+          title="Active System Configuration"
+          subtitle="Live backend status and quick link to full methodology"
+          headerRight={
+            <button className="btn btn-outline btn-sm" onClick={() => onNavigate("system")}>
+              <BookOpen size={13} />
+              View Full Specs
+            </button>
+          }
         >
           <div className="kv-list">
             <div className="kv-row">
-              <span className="kv-key">Target Superclasses</span>
-              <span className="kv-val">NORM, MI, STTC, CD, HYP</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Patient-Aware Splits</span>
-              <span className="kv-val">Folds 1–8 Train (17,418) · Fold 9 Val (2,183)</span>
+              <span className="kv-key">Loaded Validation Records</span>
+              <span className="kv-val">{isOnline ? `${demoRecords.length} Fold 9 records` : "Unavailable"}</span>
             </div>
             <div className="kv-row">
               <span className="kv-key">Active Backend Model</span>
