@@ -1,4 +1,4 @@
-# Explainable Deep Learning Framework for ECG-Based Cardiovascular Disease Detection with Secure Medical Data Transmission
+# ECG Intelligence — Explainable Deep Learning for ECG Analysis & Secure Medical Data Transmission
 
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
@@ -6,13 +6,16 @@
 [![React](https://img.shields.io/badge/React-19-61dafb.svg)](https://react.dev/)
 [![Tests](https://img.shields.io/badge/Tests-80%20Passed-brightgreen.svg)]()
 
-A comprehensive, clinical-grade capstone framework that couples multi-label 12-lead electrocardiogram (ECG) deep learning classification with class-specific temporal Grad-CAM explainability, model calibration, and cryptographically secure report transmission using AES-256-GCM authenticated encryption.
+A full-stack healthcare AI capstone framework (**ECG Intelligence**) that couples multi-label 12-lead electrocardiogram (ECG) deep learning classification with class-specific 1D Grad-CAM explainability, temperature-scaled calibration, and cryptographically secure report transmission using AES-256-GCM authenticated encryption.
+
+> **Disclaimer**: Research and educational use only. Not intended for clinical diagnosis.
 
 ---
 
 ## Table of Contents
 
 - [Project Overview](#project-overview)
+- [Frontend Dashboard (`ECG Intelligence`)](#frontend-dashboard-ecg-intelligence)
 - [System Architecture & Repository Structure](#system-architecture--repository-structure)
 - [Dataset & Diagnostic Superclasses](#dataset--diagnostic-superclasses)
 - [Deep Learning Models](#deep-learning-models)
@@ -20,10 +23,10 @@ A comprehensive, clinical-grade capstone framework that couples multi-label 12-l
 - [Empirical Research Findings](#empirical-research-findings)
 - [Quick Start Guide](#quick-start-guide)
   - [Prerequisites](#prerequisites)
-  - [1. Backend Setup](#1-backend-setup)
-  - [2. Frontend Dashboard Setup](#2-frontend-dashboard-setup)
-  - [3. Running Tests](#3-running-tests)
-  - [4. Benchmarks & Verification](#4-benchmarks--verification)
+  - [Option A: Single-Command Launcher (Recommended)](#option-a-single-command-launcher-recommended)
+  - [Option B: Manual Two-Terminal Setup](#option-b-manual-two-terminal-setup)
+  - [Running Tests](#running-tests)
+  - [Benchmarks & Verification](#benchmarks--verification)
 - [Documentation & Audit Trail](#documentation--audit-trail)
 - [Security Disclosures & Operational Constraints](#security-disclosures--operational-constraints)
 
@@ -31,16 +34,28 @@ A comprehensive, clinical-grade capstone framework that couples multi-label 12-l
 
 ## Project Overview
 
-Modern deep learning models achieve high diagnostic accuracy on 12-lead ECGs, but clinical deployment requires two essential capabilities:
-1. **Explainability & Reliability**: Clinicians must understand which waveform regions drive model predictions, accompanied by well-calibrated confidence estimates.
-2. **Confidentiality & Integrity in Transmission**: Explainable medical reports containing sensitive diagnostic predictions and 1,000-point saliency arrays must be securely transmitted between edge acquisition devices, hospital servers, and clinician dashboards without risking eavesdropping or undetected tampering.
+Modern deep learning models achieve strong diagnostic accuracy on 12-lead ECGs, but practical medical deployment requires two essential capabilities:
+1. **Explainability & Reliability**: Clinicians must understand which waveform regions drive model predictions, accompanied by calibrated confidence estimates.
+2. **Confidentiality & Integrity in Transmission**: Explainable reports containing diagnostic predictions and 1,000-point saliency arrays must be securely transmitted between acquisition endpoints, backend services, and clinician dashboards without risking eavesdropping or undetected tampering.
 
-This project implements an end-to-end framework addressing both challenges using the benchmark PTB-XL dataset:
+This project implements an end-to-end framework addressing both challenges on the PTB-XL dataset:
 - **Diagnostic Classification**: Multi-label classification across 5 clinical superclasses (`NORM`, `MI`, `STTC`, `CD`, `HYP`).
-- **Temporal Explainability**: Class-specific 1D Grad-CAM generating saliency heatmaps along the 1,000 time steps of 10-second ECG recordings.
-- **Model Calibration & Robustness**: Temperature scaling post-processing ($T=1.113$) reducing Expected Calibration Error (ECE) and testing under Gaussian noise and baseline wander.
-- **Secure Encrypted Transmission**: AES-256-GCM AEAD encryption with canonical JSON serialization, authenticated additional data (AAD) binding, and sliding-window replay defense.
-- **Interactive Clinical Dashboard**: Full-stack Vite + React UI integrating real-time inference, waveform visualization, heatmaps, and adversarial defense simulation.
+- **Temporal Explainability**: Class-specific 1D Grad-CAM generating saliency heatmaps across all 1,000 time steps of 10-second ECG recordings.
+- **Model Calibration & Robustness**: Temperature scaling post-processing ($T = 1.1126$ for the deployed Baseline 1D CNN) reducing Expected Calibration Error (ECE), evaluated under Gaussian noise and baseline wander.
+- **Secure Encrypted Transmission**: AES-256-GCM AEAD encryption with canonical JSON serialization, Authenticated Additional Data (AAD) binding, and sliding-window replay defense.
+- **Healthcare SaaS Dashboard**: React 19 + Vite workspace (**ECG Intelligence**) integrating live backend inference, 12-lead waveform visualization, Grad-CAM overlays, structured reports, and interactive tamper/replay demonstrations.
+
+---
+
+## Frontend Dashboard (`ECG Intelligence`)
+
+The frontend (`ai-ecg-dashboard/`) is structured as a doctor-facing healthcare SaaS workspace with five views:
+
+1. **Overview**: Workspace landing page with quick-start actions, sample PTB-XL validation records loaded live from `/records/demo`, quick-access navigation, and compact system status.
+2. **ECG Analysis**: Full-width 12-lead ECG waveform visualization with sample selection or validated ECG JSON upload, 5-class AI prediction, calibrated vs. raw probability toggle, and class-specific 1D Grad-CAM heatmap overlay.
+3. **Reports**: Structured medical report view (`ExplainableECGReport v2.0.0` schema) with 5-class diagnostic findings, Grad-CAM summary, print/JSON export, and separate **Doctor's Review Notes** (kept outside the encrypted report payload).
+4. **Secure Sharing**: 5-step cryptographic workflow (`Prepare Report → Encrypt Report → Transmit to Receiver → Verify Integrity & Auth → Decrypt & Inspect`), separated **Security & Tamper Demonstrations** (ciphertext bit-flip, replay attack, invalid envelope, plaintext baseline), and Phase 2 transmission benchmark comparison.
+5. **System & Research**: Full academic capstone reference, model/calibration/robustness metrics, transmission benchmark methodology, and documented limitations.
 
 ---
 
@@ -49,17 +64,17 @@ This project implements an end-to-end framework addressing both challenges using
 ```
 Capston-project/
 ├── backend/                        # FastAPI REST API Service
-│   ├── app.py                      # Application endpoints (/predict, /explain, /transmission/...)
-│   ├── config.py                   # Central server and model settings
-│   ├── model_service.py            # Model loading, inference, preprocessing parity, Grad-CAM
+│   ├── app.py                      # Application endpoints (/health, /metadata, /records/demo, /predict, /explain, /reports/...)
+│   ├── config.py                   # Central server, calibration, and model settings
+│   ├── model_service.py            # Model loading, inference, preprocessing parity, 1D Grad-CAM
 │   └── schemas.py                  # Pydantic request/response schemas
 ├── checkpoints/                    # Trained Model Checkpoints
-│   ├── baseline_1dcnn_best.pt      # Best baseline 1D CNN weights (Fold 9 Val Macro-AUC: 0.893)
+│   ├── baseline_1dcnn_best.pt      # Deployed Baseline 1D CNN weights (Fold 9 Val Macro-AUC: 0.9295)
 │   ├── resnet_best.pt              # 1D Residual Network weights
 │   └── attention_best.pt           # Attention-augmented 1D CNN weights
 ├── data/                           # Data Directory
 │   ├── demo_records.json           # Standardized validation records for deterministic demo/testing
-│   ├── processed/                  # Cached tensor caches (folds 1-8 train, fold 9 val)
+│   ├── processed/                  # Cached tensor splits (folds 1-8 train, fold 9 val)
 │   └── raw/ptb-xl/                 # PTB-XL v1.0.3 database records and annotations (100 Hz)
 ├── docs/                           # Documentation & Audit Artifacts
 │   ├── data_card.md                # PTB-XL dataset specification and split definitions
@@ -69,7 +84,7 @@ Capston-project/
 │   ├── data_pipeline/              # Dataset loading, label mapping, normalization stats
 │   ├── evaluation/                 # Metrics, temperature calibration, robustness testing
 │   ├── explainability/             # 1D Grad-CAM implementation for 12-lead time series
-│   ├── models/                     # PyTorch architectures (Baseline CNN, ResNet-1D, Attention)
+│   ├── models/                     # PyTorch architectures (Baseline CNN, ResNet-1D, Attention-1DCNN)
 │   ├── security/                   # AES-256-GCM, envelope schemas, replay protection, benchmark
 │   └── training/                   # Model training loops with deterministic seeding
 ├── reports/                        # Empirical Research Results & Benchmark Artifacts
@@ -82,7 +97,8 @@ Capston-project/
 ├── scripts/                        # Standalone Verification Utilities
 │   └── verify_transmission_benchmarks.py  # Independent verification of transmission metrics
 ├── tests/                          # Automated Pytest Suite (80 test cases)
-├── ai-ecg-dashboard/               # React + Vite Clinical Decision Support UI
+├── ai-ecg-dashboard/               # React 19 + Vite UI ("ECG Intelligence")
+├── run.py                          # Single-command launcher for FastAPI backend + Vite frontend
 ├── .env.example                    # Environment variable template
 ├── pytest.ini                      # Pytest discovery and directory configuration
 └── requirements.txt                # Python dependencies
@@ -101,27 +117,32 @@ Capston-project/
   3. `STTC`: ST/T Change
   4. `CD`: Conduction Disturbance
   5. `HYP`: Hypertrophy
-- **Partitioning Protocol**:
-  - Training: Folds 1–8 (17,441 records)
-  - Validation: Fold 9 (2,193 records)
-  - Protected Test: Fold 10 (2,203 records) — **strictly preserved and unaccessed**.
+- **Partitioning Protocol** (21,799 total records across 18,869 patients):
+  - Training: Folds 1–8 (17,418 records)
+  - Validation: Fold 9 (2,183 records)
+  - Protected Test: Fold 10 (2,198 records) — **strictly preserved and unaccessed**.
 
 ---
 
 ## Deep Learning Models
 
-1. **Baseline 1D CNN**:
+Evaluated on PTB-XL Fold 9 validation (`reports/model_comparison.json`):
+
+1. **Baseline 1D CNN** *(Active Deployed Model)*:
    - 4 convolutional blocks with batch normalization, ReLU activation, max-pooling, and global average pooling.
-   - Parameters: ~561K.
-   - Validation Macro-AUC: **0.8930** | Micro-F1: **0.7746**.
+   - Trainable Parameters: `186,693`.
+   - Validation Macro-AUC: **0.9295** | Macro-F1: **0.7244** | Micro-F1: **0.7746**.
+   - Optimal Temperature: $T = 1.1126$ (ECE reduced from `0.0240` to `0.0207`).
 2. **ResNet-1D**:
    - Residual 1D convolutional network with skip connections for deeper feature propagation.
-   - Parameters: ~1.25M.
-   - Validation Macro-AUC: **0.8998** | Micro-F1: **0.7831**.
-3. **Attention-Augmented 1D CNN**:
-   - Multi-head self-attention layer integrated into the feature extractor to capture non-local temporal lead dependencies.
-   - Parameters: ~367K.
-   - Validation Macro-AUC: **0.8973** | Micro-F1: **0.7792**.
+   - Trainable Parameters: `413,093`.
+   - Validation Macro-AUC: **0.9140** | Macro-F1: **0.7012** | Micro-F1: **0.7541**.
+   - Optimal Temperature: $T = 1.6563$ (ECE reduced from `0.0570` to `0.0361`).
+3. **Attention-1DCNN**:
+   - Multi-head self-attention layer integrated into the feature extractor to capture non-local temporal dependencies.
+   - Trainable Parameters: `121,413`.
+   - Validation Macro-AUC: **0.9219** | Macro-F1: **0.7252** | Micro-F1: **0.7612**.
+   - Optimal Temperature: $T = 1.2150$ (ECE reduced from `0.0287` to `0.0188`).
 
 ---
 
@@ -161,53 +182,67 @@ Evaluated over $N = 2,000$ transmission trials (500 per configuration) on Window
 - Node.js 18+ and npm
 - NVIDIA GPU with CUDA support (optional, falls back gracefully to CPU)
 
-### 1. Backend Setup
-
+First-time dependency setup:
 ```bash
-# Clone the repository
 git clone <repo-url>
 cd Capston-project
 
-# Create and activate virtual environment
+# Create and activate Python virtual environment
 python -m venv .venv
-# On Windows:
+# Windows:
 .venv\Scripts\activate
-# On Linux/macOS:
+# Linux/macOS:
 source .venv/bin/activate
 
-# Install dependencies
 pip install -r requirements.txt
-
-# Create environment configuration
 cp .env.example .env
 
-# Start FastAPI server
-uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload
+# Install frontend dependencies
+npm --prefix ai-ecg-dashboard install
 ```
-API Documentation will be accessible at: `http://127.0.0.1:8000/docs`
 
-### 2. Frontend Dashboard Setup
+### Option A: Single-Command Launcher (Recommended)
+
+From the repository root, `run.py` launches both the FastAPI backend (`http://127.0.0.1:8000`) and Vite frontend (`http://localhost:5173`), and shuts both down cleanly on `Ctrl+C`:
 
 ```bash
-# In a separate terminal, navigate to the frontend directory:
+# Windows (without activating .venv):
+.venv\Scripts\python run.py
+
+# Or with .venv activated (Windows / Linux / macOS):
+python run.py
+```
+
+- **Dashboard**: `http://localhost:5173`
+- **API Docs**: `http://127.0.0.1:8000/docs`
+
+### Option B: Manual Two-Terminal Setup
+
+Terminal 1 (Backend):
+```bash
+.venv\Scripts\python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Terminal 2 (Frontend):
+```bash
 cd ai-ecg-dashboard
-
-# Install dependencies
-npm install
-
-# Start Vite development server
 npm run dev
 ```
-Dashboard will be accessible at: `http://localhost:5173`
 
-### 3. Running Tests
+### Running Tests
 
-Run the full automated test suite (80 tests covering architectures, backend, explainability, security, and transmission):
+Run the full automated backend & ML test suite (80 tests):
 ```bash
-pytest
+.venv\Scripts\pytest
 ```
 
-### 4. Benchmarks & Verification
+Run frontend lint and production build checks:
+```bash
+npm --prefix ai-ecg-dashboard run lint
+npm --prefix ai-ecg-dashboard run build
+```
+
+### Benchmarks & Verification
 
 To run the complete 2,000-trial transmission benchmark and 500-trial adversarial suite:
 ```bash
@@ -223,9 +258,9 @@ python scripts/verify_transmission_benchmarks.py
 
 ## Documentation & Audit Trail
 
-- [docs/data_card.md](file:///c:/Users/ganst/OneDrive/Desktop/Capston-project/docs/data_card.md): Dataset origin, fold assignments, signal processing parameters, and diagnostic label taxonomy.
-- [docs/experiment_log.md](file:///c:/Users/ganst/OneDrive/Desktop/Capston-project/docs/experiment_log.md): Exhaustive engineering audit trail, calibration curves, hyperparameter audits, and Phase 2 timing methodologies.
-- [docs/ECG_Capstone_Master_Implementation_Plan.docx](file:///c:/Users/ganst/OneDrive/Desktop/Capston-project/docs/ECG_Capstone_Master_Implementation_Plan.docx): Master capstone implementation blueprint.
+- [docs/data_card.md](docs/data_card.md): Dataset origin, fold assignments, signal processing parameters, and diagnostic label taxonomy.
+- [docs/experiment_log.md](docs/experiment_log.md): Exhaustive engineering audit trail, calibration curves, hyperparameter audits, and Phase 2 timing methodologies.
+- [docs/ECG_Capstone_Master_Implementation_Plan.docx](docs/ECG_Capstone_Master_Implementation_Plan.docx): Master capstone implementation blueprint.
 
 ---
 
@@ -235,4 +270,3 @@ python scripts/verify_transmission_benchmarks.py
 2. **Key Management**: Symmetric key distribution is simulated using a pre-shared 256-bit key. Production clinical systems require asymmetric Public Key Infrastructure (PKI / X.509) or HSM-backed key exchange.
 3. **Replay Cache Scope**: The anti-replay sliding window operates in-memory within a single process. Multi-instance load-balanced deployments require centralized state stores (e.g., Redis) or database sequence numbers.
 4. **Data Isolation**: Held-out Fold 10 remains strictly reserved for final blinded evaluation and is never accessed during training, validation, or benchmarking.
-
