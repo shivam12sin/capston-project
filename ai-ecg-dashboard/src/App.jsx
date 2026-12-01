@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Menu, HeartPulse, ArrowLeft } from "lucide-react";
+import { Menu, HeartPulse, ArrowLeft, LogIn, LogOut, UserCheck } from "lucide-react";
 import Sidebar from "./components/ui/Sidebar";
 import { NAV_ITEMS, SECONDARY_NAV_ITEMS } from "./constants/navigation";
 import StatusIndicator from "./components/ui/StatusIndicator";
@@ -8,7 +8,7 @@ import ECGAnalysisView from "./components/ECGAnalysisView";
 import ReportsView from "./components/ReportsView";
 import SecureReportsView from "./components/SecureReportsView";
 import SystemInfoView from "./components/SystemInfoView";
-import { api } from "./services/api";
+import { api, getAuthToken, clearAuthToken } from "./services/api";
 import "./App.css";
 
 export default function App() {
@@ -30,6 +30,7 @@ export default function App() {
   const [explainResult, setExplainResult] = useState(null);
   const [reportType, setReportType] = useState("full");
   const [doctorNotes, setDoctorNotes] = useState("");
+  const [currentDoctor, setCurrentDoctor] = useState(null);
 
   const fetchBackendState = useCallback(async () => {
     try {
@@ -50,6 +51,16 @@ export default function App() {
       setBackendMetadata(meta);
     } catch {
       setBackendMetadata(null);
+    }
+
+    if (getAuthToken()) {
+      try {
+        const doc = await api.getMe();
+        setCurrentDoctor(doc);
+      } catch {
+        clearAuthToken();
+        setCurrentDoctor(null);
+      }
     }
 
     try {
@@ -96,6 +107,19 @@ export default function App() {
     setPredictionResult(null);
     setExplainResult(null);
     setDoctorNotes("");
+  };
+
+  const handleLogout = async () => {
+    try {
+      if (getAuthToken()) {
+        await api.logoutDoctor();
+      }
+    } catch {
+      // Clear local session even if server session already expired
+    } finally {
+      clearAuthToken();
+      setCurrentDoctor(null);
+    }
   };
 
   const backendOnline = backendHealth?.status === "ok";
@@ -159,6 +183,30 @@ export default function App() {
           </div>
 
           <div className="topbar-right">
+            {currentDoctor ? (
+              <div className="doctor-session-pill">
+                <UserCheck size={14} color="var(--teal-primary)" />
+                <span>{currentDoctor.full_name}</span>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={handleLogout}
+                  title="Sign out"
+                >
+                  <LogOut size={13} />
+                  Logout
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setActivePage("secure-reports")}
+              >
+                <LogIn size={13} />
+                Doctor Sign In
+              </button>
+            )}
             <StatusIndicator
               status={backendHealth?.status}
               device={backendHealth?.device}
@@ -219,7 +267,7 @@ export default function App() {
 
           {activePage === "secure-reports" && (
             <SecureReportsView
-              key={activeRecord?.record_id || "none"}
+              key={`${activeRecord?.record_id || "none"}-${currentDoctor?.id || "anon"}`}
               backendOnline={backendOnline}
               activeRecord={activeRecord}
               predictionResult={predictionResult}
@@ -227,6 +275,9 @@ export default function App() {
               reportType={reportType}
               setReportType={setReportType}
               doctorNotes={doctorNotes}
+              currentDoctor={currentDoctor}
+              onAuthSuccess={setCurrentDoctor}
+              onLogout={handleLogout}
               onRetryInit={initBackend}
               onNavigate={setActivePage}
             />

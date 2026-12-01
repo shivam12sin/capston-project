@@ -27,13 +27,23 @@ EXPECTED_SIGNAL_LENGTH = 1000  # 10.0 seconds at 100 Hz
 
 # Security Configuration
 AES_KEY_B64 = os.environ.get("AES_KEY_B64", None)
+SQLITE_DB_PATH = os.environ.get(
+    "SQLITE_DB_PATH",
+    os.path.join(PROJECT_ROOT, "data", "ecg_sharing.db"),
+)
+SESSION_TTL_HOURS = float(os.environ.get("SESSION_TTL_HOURS", "12"))
 
 # Server Configuration
 API_HOST = os.environ.get("API_HOST", "127.0.0.1")
 API_PORT = int(os.environ.get("API_PORT", "8000"))
-CORS_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:3000",
-    "*"
-]
+_cors_env = os.environ.get("CORS_ORIGINS", "").strip()
+CORS_ORIGINS = (
+    [origin.strip() for origin in _cors_env.split(",") if origin.strip()]
+    if _cors_env
+    else [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "*",
+    ]
+)

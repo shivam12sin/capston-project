@@ -120,3 +120,75 @@ class DemoRecord(BaseModel):
     ground_truth: Dict[str, bool]
     waveform: List[List[float]]
     disclaimer: str
+
+
+# --- Multi-Doctor Authentication & Sharing Schemas ---
+
+
+class DoctorRegisterRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    full_name: str = Field(..., min_length=2, max_length=120)
+    specialty: str = Field("", max_length=120)
+    password: str = Field(..., min_length=8, max_length=200)
+
+
+class DoctorLoginRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=1, max_length=200)
+
+
+class DoctorProfile(BaseModel):
+    id: str
+    email: str
+    full_name: str
+    specialty: str
+    created_at_utc: str
+
+
+class AuthResponse(BaseModel):
+    token: str
+    expires_at_utc: str
+    doctor: DoctorProfile
+
+
+class ShareReportRequest(BaseModel):
+    recipient_doctor_id: str = Field(..., min_length=1)
+    report: Dict[str, Any] = Field(..., description="ExplainableECGReport v2.0.0 payload")
+
+
+class SharedReportSummary(BaseModel):
+    report_id: str
+    record_id: str
+    sender_doctor_id: str
+    sender_name: str
+    sender_email: str
+    recipient_doctor_id: str
+    recipient_name: str
+    recipient_email: str
+    schema_version: str
+    payload_type: str
+    target_class: str
+    status: str
+    sent_at_utc: str
+    acknowledged_at_utc: Optional[str] = None
+
+
+class SharedReportDecryptResponse(BaseModel):
+    metadata: SharedReportSummary
+    report: Dict[str, Any]
+    verification: Dict[str, bool]
+
+
+class AcknowledgeReportResponse(BaseModel):
+    report_id: str
+    status: str
+    acknowledged_at_utc: str
+
+
+class AuditEventResponse(BaseModel):
+    id: int
+    event_type: str
+    actor_doctor_id: Optional[str] = None
+    report_id: Optional[str] = None
+    detail: Optional[str] = None
+    created_at_utc: str

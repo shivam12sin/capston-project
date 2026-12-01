@@ -158,7 +158,11 @@ def build_report(
     )
 
 
-def generate_report_aad(report_dict: Dict[str, Any]) -> Dict[str, str]:
+def generate_report_aad(
+    report_dict: Dict[str, Any],
+    sender_doctor_id: Optional[str] = None,
+    recipient_doctor_id: Optional[str] = None,
+) -> Dict[str, str]:
     """
     Generate canonical Authenticated Additional Data (AAD) dictionary binding
     the public metadata of the envelope to the report content.
@@ -168,16 +172,26 @@ def generate_report_aad(report_dict: Dict[str, Any]) -> Dict[str, str]:
     if explanation and isinstance(explanation, dict):
         target_class = explanation.get("target_class", "NONE")
 
-    return {
+    aad = {
         "schema_version": str(report_dict.get("schema_version", CURRENT_SCHEMA_VERSION)),
         "report_id": str(report_dict.get("report_id", "")),
         "record_id": str(report_dict.get("record_id", "")),
         "target_class": str(target_class),
         "timestamp_utc": str(report_dict.get("timestamp_utc", "")),
     }
+    if sender_doctor_id is not None:
+        aad["sender_doctor_id"] = str(sender_doctor_id)
+    if recipient_doctor_id is not None:
+        aad["recipient_doctor_id"] = str(recipient_doctor_id)
+    return aad
 
 
-def validate_semantic_consistency(report_dict: Dict[str, Any], aad_dict: Dict[str, Any]) -> None:
+def validate_semantic_consistency(
+    report_dict: Dict[str, Any],
+    aad_dict: Dict[str, Any],
+    expected_sender_id: Optional[str] = None,
+    expected_recipient_id: Optional[str] = None,
+) -> None:
     """
     Perform semantic cross-validation between the authenticated AAD metadata
     and the decrypted report payload.
@@ -227,3 +241,18 @@ def validate_semantic_consistency(report_dict: Dict[str, Any], aad_dict: Dict[st
             f"Semantic mismatch: AAD timestamp_utc '{aad_dict.get('timestamp_utc')}' "
             f"does not match report timestamp_utc '{report_dict.get('timestamp_utc')}'"
         )
+
+    # 6. Optional sender/recipient AAD binding for multi-doctor sharing
+    if expected_sender_id is not None:
+        if str(aad_dict.get("sender_doctor_id")) != str(expected_sender_id):
+            raise ValueError(
+                f"Semantic mismatch: AAD sender_doctor_id '{aad_dict.get('sender_doctor_id')}' "
+                f"does not match expected sender '{expected_sender_id}'"
+            )
+
+    if expected_recipient_id is not None:
+        if str(aad_dict.get("recipient_doctor_id")) != str(expected_recipient_id):
+            raise ValueError(
+                f"Semantic mismatch: AAD recipient_doctor_id '{aad_dict.get('recipient_doctor_id')}' "
+                f"does not match expected recipient '{expected_recipient_id}'"
+            )

@@ -58,6 +58,13 @@ reports/
 *.enc
 *.bin
 
+# --- SQLite databases (local doctor/report state) ---
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
 # --- Jupyter notebooks checkpoints ---
 .ipynb_checkpoints/
 

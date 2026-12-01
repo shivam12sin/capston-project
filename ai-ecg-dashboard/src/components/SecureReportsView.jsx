@@ -11,6 +11,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { api } from "../services/api";
+import MultiDoctorSharingPanel from "./MultiDoctorSharingPanel";
 import PageHeader from "./ui/PageHeader";
 import MetricCard from "./ui/MetricCard";
 import SectionCard from "./ui/SectionCard";
@@ -119,6 +120,9 @@ export default function SecureReportsView({
   explainResult,
   reportType: propReportType,
   setReportType: propSetReportType,
+  currentDoctor,
+  onAuthSuccess,
+  onLogout,
   onRetryInit,
   onNavigate,
 }) {
@@ -402,6 +406,21 @@ export default function SecureReportsView({
           />
         </div>
       )}
+
+      {/* Doctor-to-Doctor Persistent Sharing */}
+      <MultiDoctorSharingPanel
+        backendOnline={backendOnline}
+        currentDoctor={currentDoctor}
+        onAuthSuccess={onAuthSuccess}
+        onLogout={onLogout}
+        activeRecord={activeRecord}
+        predictionResult={predictionResult}
+        explainResult={explainResult}
+        reportType={reportType}
+        canTransmit={canTransmit}
+        createReportPayload={createReportPayload}
+        onNavigate={onNavigate}
+      />
 
       {/* 5-Step Sharing Workflow */}
       <SectionCard
