@@ -124,6 +124,8 @@ def init_db(db_path: Optional[str] = None) -> None:
                     full_name TEXT NOT NULL,
                     specialty TEXT NOT NULL DEFAULT '',
                     password_hash TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'active',
+                    deactivated_at_utc TEXT,
                     created_at_utc TEXT NOT NULL
                 );
 
@@ -172,6 +174,15 @@ def init_db(db_path: Optional[str] = None) -> None:
                     ON audit_events(report_id);
                 """
             )
+            existing_doc_cols = {
+                row[1] for row in conn.execute("PRAGMA table_info(doctors)").fetchall()
+            }
+            if "status" not in existing_doc_cols:
+                conn.execute(
+                    "ALTER TABLE doctors ADD COLUMN status TEXT NOT NULL DEFAULT 'active'"
+                )
+            if "deactivated_at_utc" not in existing_doc_cols:
+                conn.execute("ALTER TABLE doctors ADD COLUMN deactivated_at_utc TEXT")
 
 
 def write_audit_event(

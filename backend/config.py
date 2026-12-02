@@ -28,6 +28,8 @@ EXPECTED_SIGNAL_LENGTH = 1000  # 10.0 seconds at 100 Hz
 # Security & Session Configuration
 APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
 AES_KEY_B64 = os.environ.get("AES_KEY_B64", None)
+ACTIVE_KEK_VERSION = os.environ.get("ACTIVE_KEK_VERSION", "v1").strip() or "v1"
+AES_KEYRING_JSON = os.environ.get("AES_KEYRING_JSON", "")
 SQLITE_DB_PATH = os.environ.get(
     "SQLITE_DB_PATH",
     os.path.join(PROJECT_ROOT, "data", "ecg_sharing.db"),
