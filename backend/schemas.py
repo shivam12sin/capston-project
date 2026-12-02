@@ -311,3 +311,67 @@ class ECGStudyResponse(BaseModel):
     recording_metadata: Dict[str, Any] = Field(default_factory=dict)
     status: str
     created_at_utc: str
+
+
+class StudyWaveformResponse(BaseModel):
+    study_id: str
+    leads: List[str]
+    sampling_rate_hz: int
+    num_samples: int
+    waveform: List[List[float]]
+
+
+# --- Phase 4B: Persistent AI Analysis & Grad-CAM Schemas ---
+
+
+class AnalysisRunRequest(BaseModel):
+    idempotency_key: Optional[str] = Field(None, max_length=128)
+    force_new: bool = Field(
+        False,
+        description="If false and a completed analysis already exists for this study, return it instead of duplicating.",
+    )
+
+
+class AnalysisResponse(BaseModel):
+    id: str
+    study_id: str
+    patient_id: Optional[str] = None
+    clinic_id: Optional[str] = None
+    requested_by_doctor_id: Optional[str] = None
+    requested_by_doctor_name: Optional[str] = None
+    status: str
+    predicted_class: Optional[str] = None
+    predicted_class_probability: Optional[float] = None
+    probabilities: Dict[str, float] = Field(default_factory=dict)
+    raw_probabilities: Dict[str, float] = Field(default_factory=dict)
+    binary_predictions: Dict[str, bool] = Field(default_factory=dict)
+    model_name: str
+    model_version: str
+    temperature: Optional[float] = None
+    decision_threshold: Optional[float] = None
+    model_configuration: Dict[str, Any] = Field(default_factory=dict)
+    latency_ms: Optional[float] = None
+    has_explanation: bool = False
+    error_message: Optional[str] = None
+    reused_existing: bool = False
+    created_at_utc: str
+    completed_at_utc: Optional[str] = None
+
+
+class AnalysisExplanationResponse(BaseModel):
+    id: str
+    analysis_id: str
+    study_id: str
+    target_class: str
+    heatmap: List[float]
+    peak_activation_time_s: float
+    peak_sample_index: Optional[int] = None
+    window_evaluated: List[int] = Field(default_factory=list)
+    top_activating_leads: List[Dict[str, Any]] = Field(default_factory=list)
+    lead_names: List[str] = Field(default_factory=list)
+    num_samples: int
+    sampling_rate_hz: int
+    model_name: str
+    model_version: str
+    disclaimer: str
+    created_at_utc: str

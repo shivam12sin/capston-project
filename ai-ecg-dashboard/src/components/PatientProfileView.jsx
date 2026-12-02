@@ -10,11 +10,24 @@ import {
   Download,
   FileText,
   Activity,
+  BrainCircuit,
+  History,
+  Eye,
+  Info,
 } from "lucide-react";
 import { api } from "../services/api";
+import RealECGChart from "./RealECGChart";
 import PageHeader from "./ui/PageHeader";
 import SectionCard from "./ui/SectionCard";
 import { EmptyState, ErrorState, LoadingState } from "./ui/StateFeedback";
+
+const PROBABILITY_CLASSES = [
+  { code: "NORM", label: "Normal ECG" },
+  { code: "MI", label: "Myocardial Infarction" },
+  { code: "STTC", label: "ST/T-wave Change" },
+  { code: "CD", label: "Conduction Disturbance" },
+  { code: "HYP", label: "Hypertrophy" },
+];
 
 export default function PatientProfileView() {
   const { patientId } = useParams();
@@ -44,16 +57,28 @@ export default function PatientProfileView() {
   const [uploadError, setUploadError] = useState(null);
   const [lastUploadedStudy, setLastUploadedStudy] = useState(null);
 
+  // Phase 4B: Persistent AI analysis & history state
+  const [patientAnalyses, setPatientAnalyses] = useState([]);
+  const [selectedStudy, setSelectedStudy] = useState(null);
+  const [activeAnalysis, setActiveAnalysis] = useState(null);
+  const [activeExplanation, setActiveExplanation] = useState(null);
+  const [activeWaveform, setActiveWaveform] = useState(null);
+  const [analyzingStudyId, setAnalyzingStudyId] = useState(null);
+  const [loadingAnalysisId, setLoadingAnalysisId] = useState(null);
+  const [analysisError, setAnalysisError] = useState(null);
+
   const loadProfile = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [p, studyList] = await Promise.all([
+      const [p, studyList, analysisList] = await Promise.all([
         api.getPatient(patientId),
         api.getPatientStudies(patientId),
+        api.getPatientAnalyses(patientId).catch(() => []),
       ]);
       setPatient(p);
       setStudies(studyList);
+      setPatientAnalyses(analysisList);
       setFullName(p.full_name || "");
       setDob(p.date_of_birth || "");
       setSex(p.sex || "");
@@ -141,6 +166,67 @@ export default function PatientProfileView() {
       setUploadError(err.message);
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleOpenSavedAnalysis = async (analysisSummary, studyObj = null) => {
+    setLoadingAnalysisId(analysisSummary.id);
+    setAnalysisError(null);
+    setSelectedStudy(
+      studyObj || studies.find((item) => item.id === analysisSummary.study_id) || null
+    );
+    try {
+      const detail = await api.getAnalysisDetail(analysisSummary.id);
+      setActiveAnalysis(detail);
+      if (detail.status === "COMPLETED") {
+        const [exp, wf] = await Promise.all([
+          api.getAnalysisExplanation(detail.id),
+          api.getStudyWaveform(detail.study_id),
+        ]);
+        setActiveExplanation(exp);
+        setActiveWaveform(wf.waveform);
+      } else {
+        setActiveExplanation(null);
+        setActiveWaveform(null);
+      }
+    } catch (err) {
+      setAnalysisError(err.message);
+    } finally {
+      setLoadingAnalysisId(null);
+    }
+  };
+
+  const handleAnalyzeStudy = async (study) => {
+    if (!study?.ai_analyzable || study?.validation_status !== "valid") return;
+    setAnalyzingStudyId(study.id);
+    setSelectedStudy(study);
+    setAnalysisError(null);
+    try {
+      const idempotencyKey = `ui-${study.id}-${(study.checksum_sha256 || "study").slice(0, 12)}`;
+      const result = await api.runStudyAnalysis(study.id, {
+        idempotency_key: idempotencyKey,
+        force_new: false,
+      });
+      setActiveAnalysis(result);
+
+      const refreshedHistory = await api.getPatientAnalyses(patientId).catch(() => []);
+      setPatientAnalyses(refreshedHistory);
+
+      if (result.status === "COMPLETED") {
+        const [exp, wf] = await Promise.all([
+          api.getAnalysisExplanation(result.id),
+          api.getStudyWaveform(study.id),
+        ]);
+        setActiveExplanation(exp);
+        setActiveWaveform(wf.waveform);
+      } else {
+        setActiveExplanation(null);
+        setActiveWaveform(null);
+      }
+    } catch (err) {
+      setAnalysisError(err.message);
+    } finally {
+      setAnalyzingStudyId(null);
     }
   };
 
@@ -402,48 +488,329 @@ export default function PatientProfileView() {
                     <th>Format</th>
                     <th>AI Compatibility</th>
                     <th>Signal Spec</th>
+                    <th>Previous Analysis</th>
                     <th>Uploaded (UTC)</th>
-                    <th>Document</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {studies.map((s) => (
-                    <tr key={s.id}>
-                      <td style={{ fontWeight: 600 }}>{s.record_label}</td>
-                      <td><code>{s.original_filename}</code></td>
-                      <td><code>{s.source_format.toUpperCase()}</code></td>
-                      <td>
-                        <span className={`status-pill ${s.ai_analyzable ? "ok" : "pending"}`}>
-                          {s.ai_analyzable ? (
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                              <Activity size={11} /> AI-Analyzable
+                  {studies.map((s) => {
+                    const latestForStudy = patientAnalyses.find((a) => a.study_id === s.id);
+                    const canAnalyze = s.ai_analyzable && s.validation_status === "valid";
+                    const isBusy = analyzingStudyId === s.id;
+                    return (
+                      <tr key={s.id}>
+                        <td style={{ fontWeight: 600 }}>{s.record_label}</td>
+                        <td><code>{s.original_filename}</code></td>
+                        <td><code>{s.source_format.toUpperCase()}</code></td>
+                        <td>
+                          <span className={`status-pill ${s.ai_analyzable ? "ok" : "pending"}`}>
+                            {s.ai_analyzable ? (
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                <Activity size={11} /> AI-Analyzable
+                              </span>
+                            ) : (
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                <FileText size={11} /> Document Only
+                              </span>
+                            )}
+                          </span>
+                        </td>
+                        <td style={{ fontSize: 12 }}>
+                          {s.ai_analyzable
+                            ? `${s.sampling_rate_hz} Hz · ${s.num_samples} samples`
+                            : "PDF Reference"}
+                        </td>
+                        <td style={{ fontSize: 12 }}>
+                          {latestForStudy ? (
+                            <span className={`status-pill ${latestForStudy.status === "COMPLETED" ? "ok" : "pending"}`}>
+                              {latestForStudy.status === "COMPLETED"
+                                ? `${latestForStudy.predicted_class} (${((latestForStudy.predicted_class_probability || 0) * 100).toFixed(1)}%)`
+                                : latestForStudy.status}
                             </span>
                           ) : (
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                              <FileText size={11} /> Document Only
-                            </span>
+                            <span style={{ color: "var(--text-secondary)" }}>Not Run</span>
                           )}
-                        </span>
-                      </td>
-                      <td style={{ fontSize: 12 }}>
-                        {s.ai_analyzable
-                          ? `${s.sampling_rate_hz} Hz · ${s.num_samples} samples`
-                          : "PDF Reference"}
-                      </td>
-                      <td style={{ fontSize: 12 }}>{new Date(s.created_at_utc).toLocaleString()}</td>
-                      <td>
-                        <a
-                          href={api.getStudyDownloadUrl(s.id)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn btn-outline btn-sm"
+                        </td>
+                        <td style={{ fontSize: 12 }}>{new Date(s.created_at_utc).toLocaleString()}</td>
+                        <td>
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            {canAnalyze && (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  latestForStudy && latestForStudy.status === "COMPLETED"
+                                    ? handleOpenSavedAnalysis(latestForStudy, s)
+                                    : handleAnalyzeStudy(s)
+                                }
+                              >
+                                <BrainCircuit size={13} />
+                                {isBusy
+                                  ? "Analyzing..."
+                                  : latestForStudy && latestForStudy.status === "COMPLETED"
+                                    ? "View Saved Analysis"
+                                    : "Analyze"}
+                              </button>
+                            )}
+                            <a
+                              href={api.getStudyDownloadUrl(s.id)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-outline btn-sm"
+                            >
+                              <Download size={13} />
+                              {s.source_format === "pdf" ? "View / Download PDF" : "Download"}
+                            </a>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+      </div>
+
+      {(analyzingStudyId || loadingAnalysisId || analysisError || activeAnalysis) && (
+        <div style={{ marginTop: 18 }}>
+          <SectionCard
+            title="AI Analysis & Grad-CAM Result"
+            subtitle={
+              selectedStudy
+                ? `Study: ${selectedStudy.record_label} (${selectedStudy.original_filename})`
+                : "Persisted 12-lead ECG model prediction & temporal attribution"
+            }
+          >
+            {(analyzingStudyId || loadingAnalysisId) && (
+              <LoadingState
+                message={
+                  analyzingStudyId
+                    ? "Running calibrated Baseline 1D CNN inference & Grad-CAM..."
+                    : "Loading saved analysis without rerunning inference..."
+                }
+              />
+            )}
+
+            {analysisError && (
+              <div style={{ marginBottom: 12 }}>
+                <ErrorState title="AI Analysis Error" description={analysisError} />
+              </div>
+            )}
+
+            {!analyzingStudyId && !loadingAnalysisId && activeAnalysis && (
+              <div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                    gap: 12,
+                    marginBottom: 16,
+                  }}
+                >
+                  <div className="metric-card" style={{ padding: 12 }}>
+                    <div className="metric-label">Highest Calibrated Class</div>
+                    <div className="metric-value" style={{ fontSize: 22 }}>
+                      {activeAnalysis.predicted_class || activeAnalysis.status}
+                    </div>
+                    <div className="metric-sub">
+                      {activeAnalysis.predicted_class_probability != null
+                        ? `${(activeAnalysis.predicted_class_probability * 100).toFixed(1)}% calibrated score`
+                        : activeAnalysis.status}
+                    </div>
+                  </div>
+                  <div className="metric-card" style={{ padding: 12 }}>
+                    <div className="metric-label">Requesting Doctor</div>
+                    <div className="metric-value" style={{ fontSize: 15 }}>
+                      {activeAnalysis.requested_by_doctor_name || activeAnalysis.requested_by_doctor_id || "—"}
+                    </div>
+                    <div className="metric-sub">
+                      {new Date(activeAnalysis.completed_at_utc || activeAnalysis.created_at_utc).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="metric-card" style={{ padding: 12 }}>
+                    <div className="metric-label">Model & Calibration</div>
+                    <div className="metric-value" style={{ fontSize: 15 }}>
+                      {activeAnalysis.model_name}
+                    </div>
+                    <div className="metric-sub">
+                      {activeAnalysis.model_version} · T={activeAnalysis.temperature ?? "1.113"}
+                    </div>
+                  </div>
+                </div>
+
+                {activeAnalysis.status === "FAILED" && (
+                  <ErrorState
+                    title="Analysis Failed"
+                    description={activeAnalysis.error_message || "Inference did not complete."}
+                  />
+                )}
+
+                {activeAnalysis.status === "COMPLETED" && (
+                  <>
+                    <div style={{ marginBottom: 16 }}>
+                      <h4 style={{ margin: "0 0 8px", fontSize: 14 }}>
+                        Five-Class Calibrated Probabilities
+                      </h4>
+                      <div style={{ display: "grid", gap: 8 }}>
+                        {PROBABILITY_CLASSES.map(({ code, label }) => {
+                          const prob = Number(activeAnalysis.probabilities?.[code] ?? 0);
+                          const pct = Math.max(0, Math.min(100, prob * 100));
+                          const isTop = activeAnalysis.predicted_class === code;
+                          return (
+                            <div
+                              key={code}
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "180px 1fr 64px",
+                                alignItems: "center",
+                                gap: 10,
+                                fontSize: 13,
+                              }}
+                            >
+                              <span style={{ fontWeight: isTop ? 700 : 500 }}>
+                                <code>{code}</code> · {label}
+                              </span>
+                              <div
+                                style={{
+                                  height: 10,
+                                  borderRadius: 999,
+                                  background: "var(--surface-muted, #e2e8f0)",
+                                  overflow: "hidden",
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    width: `${pct.toFixed(1)}%`,
+                                    height: "100%",
+                                    background: isTop ? "var(--accent, #2563eb)" : "#64748b",
+                                  }}
+                                />
+                              </div>
+                              <span style={{ textAlign: "right", fontWeight: 600 }}>
+                                {pct.toFixed(1)}%
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <p
+                        style={{
+                          marginTop: 8,
+                          fontSize: 12,
+                          color: "var(--text-secondary)",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <Info size={13} />
+                        Calibrated multi-label model probabilities (T=1.113) are decision-support estimates, not a definitive clinical diagnosis.
+                      </p>
+                    </div>
+
+                    {activeWaveform && activeExplanation && (
+                      <div>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: 8,
+                            marginBottom: 8,
+                          }}
                         >
-                          <Download size={13} />
-                          {s.source_format === "pdf" ? "View / Download PDF" : "Download"}
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
+                          <h4 style={{ margin: 0, fontSize: 14 }}>
+                            Grad-CAM Temporal Attribution ({activeExplanation.target_class})
+                          </h4>
+                          <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                            Peak activation: {activeExplanation.peak_activation_time_s}s · Top leads:{" "}
+                            {activeExplanation.top_activating_leads
+                              ?.map((item) => `${item.lead} (${item.energy_score})`)
+                              .join(", ")}
+                          </span>
+                        </div>
+                        <RealECGChart
+                          waveform={activeWaveform}
+                          heatmap={activeExplanation.heatmap}
+                          targetClass={activeExplanation.target_class}
+                          peakTime={activeExplanation.peak_activation_time_s}
+                          recordId={selectedStudy?.record_label || activeAnalysis.study_id}
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </SectionCard>
+        </div>
+      )}
+
+      <div style={{ marginTop: 18 }}>
+        <SectionCard
+          title={`Patient Analysis History (${patientAnalyses.length})`}
+          subtitle="Saved AI predictions & Grad-CAM explanations — reopen without rerunning inference"
+        >
+          {patientAnalyses.length === 0 ? (
+            <EmptyState
+              icon={History}
+              title="No Saved Analyses Yet"
+              description="Select an AI-analyzable ECG study above and click Analyze to persist a prediction and Grad-CAM explanation."
+            />
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Analysis ID</th>
+                    <th>Study</th>
+                    <th>Status</th>
+                    <th>Predicted Class</th>
+                    <th>Probability</th>
+                    <th>Requested By</th>
+                    <th>Created (UTC)</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {patientAnalyses.map((ana) => {
+                    const studyMatch = studies.find((s) => s.id === ana.study_id);
+                    return (
+                      <tr key={ana.id}>
+                        <td><code>{ana.id}</code></td>
+                        <td>{studyMatch?.record_label || ana.study_id}</td>
+                        <td>
+                          <span className={`status-pill ${ana.status === "COMPLETED" ? "ok" : "pending"}`}>
+                            {ana.status}
+                          </span>
+                        </td>
+                        <td style={{ fontWeight: 600 }}>{ana.predicted_class || "—"}</td>
+                        <td>
+                          {ana.predicted_class_probability != null
+                            ? `${(ana.predicted_class_probability * 100).toFixed(1)}%`
+                            : "—"}
+                        </td>
+                        <td>{ana.requested_by_doctor_name || ana.requested_by_doctor_id || "—"}</td>
+                        <td style={{ fontSize: 12 }}>{new Date(ana.created_at_utc).toLocaleString()}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            disabled={loadingAnalysisId === ana.id}
+                            onClick={() => handleOpenSavedAnalysis(ana, studyMatch)}
+                          >
+                            <Eye size={13} />
+                            {loadingAnalysisId === ana.id ? "Loading..." : "Open Saved Result"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

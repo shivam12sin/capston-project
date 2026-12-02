@@ -218,4 +218,14 @@ export const api = {
   getPatientStudies: (patientId) => request(`/patients/${encodeURIComponent(patientId)}/studies`),
   getStudyDetail: (studyId) => request(`/studies/${encodeURIComponent(studyId)}`),
   getStudyDownloadUrl: (studyId) => `${API_BASE_URL}/studies/${encodeURIComponent(studyId)}/download`,
+  getStudyWaveform: (studyId) => request(`/studies/${encodeURIComponent(studyId)}/waveform`),
+  runStudyAnalysis: (studyId, payload = {}) =>
+    request(`/studies/${encodeURIComponent(studyId)}/analyses`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getStudyAnalyses: (studyId) => request(`/studies/${encodeURIComponent(studyId)}/analyses`),
+  getPatientAnalyses: (patientId) => request(`/patients/${encodeURIComponent(patientId)}/analyses`),
+  getAnalysisDetail: (analysisId) => request(`/analyses/${encodeURIComponent(analysisId)}`),
+  getAnalysisExplanation: (analysisId) => request(`/analyses/${encodeURIComponent(analysisId)}/explanation`),
 };
