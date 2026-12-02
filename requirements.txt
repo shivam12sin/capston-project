@@ -21,6 +21,7 @@ matplotlib>=3.8
 
 # --- ECG waveform reading ---
 wfdb>=4.1
+pydicom>=2.4
 
 # --- Security: AES-GCM & Argon2id ---
 cryptography>=42.0

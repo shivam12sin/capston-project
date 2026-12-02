@@ -48,6 +48,17 @@ COOKIE_SECURE = (
 AUTH_RATE_LIMIT_MAX = int(os.environ.get("AUTH_RATE_LIMIT_MAX", "10"))
 AUTH_RATE_LIMIT_WINDOW_S = int(os.environ.get("AUTH_RATE_LIMIT_WINDOW_S", "60"))
 
+# Private Storage Configuration (Phase 4A)
+STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "local").strip().lower()
+PRIVATE_STORAGE_DIR = os.environ.get(
+    "PRIVATE_STORAGE_DIR",
+    os.path.join(PROJECT_ROOT, "data", "private_storage"),
+)
+MAX_ECG_UPLOAD_BYTES = int(os.environ.get("MAX_ECG_UPLOAD_BYTES", str(15 * 1024 * 1024)))
+S3_BUCKET = os.environ.get("S3_BUCKET", "")
+S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL", "")
+S3_REGION = os.environ.get("S3_REGION", "us-east-1")
+
 # Server Configuration
 API_HOST = os.environ.get("API_HOST", "127.0.0.1")
 API_PORT = int(os.environ.get("API_PORT", "8000"))

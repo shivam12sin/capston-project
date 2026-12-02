@@ -287,3 +287,27 @@ class PatientListResponse(BaseModel):
     page: int
     page_size: int
     clinic_id: str
+
+
+# --- Phase 4A: ECG Study Ingestion & Storage Schemas ---
+
+
+class ECGStudyResponse(BaseModel):
+    id: str
+    patient_id: str
+    clinic_id: str
+    uploaded_by_doctor_id: str
+    record_label: str
+    original_filename: str
+    source_format: str
+    content_type: str
+    file_size_bytes: int
+    sampling_rate_hz: int
+    num_samples: int
+    checksum_sha256: str
+    ai_analyzable: bool
+    validation_status: str
+    warnings: List[str] = Field(default_factory=list)
+    recording_metadata: Dict[str, Any] = Field(default_factory=dict)
+    status: str
+    created_at_utc: str

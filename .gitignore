@@ -65,6 +65,9 @@ reports/
 *.sqlite
 *.sqlite3
 
+# --- Private uploaded ECG studies ---
+data/private_storage/
+
 # --- Jupyter notebooks checkpoints ---
 .ipynb_checkpoints/
 

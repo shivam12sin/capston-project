@@ -180,4 +180,42 @@ export const api = {
     }),
   archivePatient: (patientId) =>
     request(`/patients/${encodeURIComponent(patientId)}/archive`, { method: "POST" }),
+
+  // ECG Study Ingestion & Private Storage (Phase 4A)
+  uploadPatientStudy: async (patientId, file, secondaryFile = null, recordLabel = "") => {
+    const csrfToken = await ensureCsrfToken();
+    const formData = new FormData();
+    formData.append("file", file);
+    if (secondaryFile) {
+      formData.append("secondary_file", secondaryFile);
+    }
+    if (recordLabel && recordLabel.trim()) {
+      formData.append("record_label", recordLabel.trim());
+    }
+    const response = await fetch(
+      `${API_BASE_URL}/patients/${encodeURIComponent(patientId)}/studies/upload`,
+      {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+        headers: csrfToken ? { "X-CSRF-Token": csrfToken } : {},
+      }
+    );
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}: ${response.statusText}`;
+      try {
+        const errJson = await response.json();
+        if (errJson.detail) {
+          detail = typeof errJson.detail === "string" ? errJson.detail : JSON.stringify(errJson.detail);
+        }
+      } catch {
+        // Non-JSON response
+      }
+      throw new Error(detail);
+    }
+    return await response.json();
+  },
+  getPatientStudies: (patientId) => request(`/patients/${encodeURIComponent(patientId)}/studies`),
+  getStudyDetail: (studyId) => request(`/studies/${encodeURIComponent(studyId)}`),
+  getStudyDownloadUrl: (studyId) => `${API_BASE_URL}/studies/${encodeURIComponent(studyId)}/download`,
 };
