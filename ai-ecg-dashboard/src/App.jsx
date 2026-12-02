@@ -18,6 +18,7 @@ import ClinicsView from "./components/ClinicsView";
 import PatientsView from "./components/PatientsView";
 import PatientProfileView from "./components/PatientProfileView";
 import MedicalReportReviewView from "./components/MedicalReportReviewView";
+import SharedReportsView from "./components/SharedReportsView";
 import { api, clearCachedCsrf } from "./services/api";
 import "./App.css";
 
@@ -373,8 +374,14 @@ export default function App() {
                   />
                 }
               />
-              <Route path="/shared-with-me" element={secureSharingElement} />
-              <Route path="/sent-reports" element={secureSharingElement} />
+              <Route
+                path="/shared-with-me"
+                element={<SharedReportsView initialTab="inbox" currentDoctor={currentDoctor} />}
+              />
+              <Route
+                path="/sent-reports"
+                element={<SharedReportsView initialTab="sent" currentDoctor={currentDoctor} />}
+              />
               <Route path="/security-audit" element={secureSharingElement} />
               <Route path="/secure-sharing" element={<Navigate to="/shared-with-me" replace />} />
               <Route

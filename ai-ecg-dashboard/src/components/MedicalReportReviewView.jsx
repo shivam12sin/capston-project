@@ -9,12 +9,21 @@ import {
   Lock,
   RefreshCw,
   Save,
+  Send,
   ShieldAlert,
+  ShieldOff,
 } from "lucide-react";
 import { api } from "../services/api";
 import PageHeader from "./ui/PageHeader";
 import SectionCard from "./ui/SectionCard";
-import { ErrorState, LoadingState } from "./ui/StateFeedback";
+import { EmptyState, ErrorState, LoadingState } from "./ui/StateFeedback";
+
+function createIdempotencyKey() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `shr-${crypto.randomUUID()}`;
+  }
+  return `shr-${Math.random().toString(36).slice(2, 14)}`;
+}
 
 const PROBABILITY_CLASSES = [
   { code: "NORM", label: "Normal ECG" },
@@ -45,6 +54,19 @@ export default function MedicalReportReviewView() {
   const [finalizing, setFinalizing] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
+  // Phase 6C: Share with Doctor state (only active when FINALIZED)
+  const [reportShares, setReportShares] = useState([]);
+  const [loadingShares, setLoadingShares] = useState(false);
+  const [recipientEmail, setRecipientEmail] = useState("");
+  const [shareNote, setShareNote] = useState("");
+  const [includePdf, setIncludePdf] = useState(true);
+  const [expiresInHours, setExpiresInHours] = useState("72");
+  const [shareIdempotencyKey, setShareIdempotencyKey] = useState(() => createIdempotencyKey());
+  const [sharing, setSharing] = useState(false);
+  const [shareError, setShareError] = useState(null);
+  const [shareSuccess, setShareSuccess] = useState(null);
+  const [revokingShareId, setRevokingShareId] = useState(null);
+
   const syncFormFromReport = (data) => {
     setReport(data);
     setReportScope(data.report_scope || "full_explainable");
@@ -55,6 +77,18 @@ export default function MedicalReportReviewView() {
     setConfirmFinalize(false);
   };
 
+  const loadShares = useCallback(async () => {
+    setLoadingShares(true);
+    try {
+      const list = await api.getReportShares(reportId);
+      setReportShares(list);
+    } catch {
+      setReportShares([]);
+    } finally {
+      setLoadingShares(false);
+    }
+  }, [reportId]);
+
   const loadReport = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -62,12 +96,17 @@ export default function MedicalReportReviewView() {
     try {
       const data = await api.getMedicalReport(reportId);
       syncFormFromReport(data);
+      if (data.status === "FINALIZED") {
+        await loadShares();
+      } else {
+        setReportShares([]);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [reportId]);
+  }, [reportId, loadShares]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -124,6 +163,7 @@ export default function MedicalReportReviewView() {
       const finalized = await api.finalizeMedicalReport(report.id, report.version);
       syncFormFromReport(finalized);
       setStatusMsg("Report finalized and official PDF generated.");
+      await loadShares();
     } catch (err) {
       if (err.status === 409) {
         setConflictError(err.message);
@@ -146,6 +186,59 @@ export default function MedicalReportReviewView() {
       setError(err.message);
     } finally {
       setDownloadingPdf(false);
+    }
+  };
+
+  const handleCreateShare = async (e) => {
+    e.preventDefault();
+    if (sharing || !report || report.status !== "FINALIZED" || !recipientEmail.trim()) return;
+    setSharing(true);
+    setShareError(null);
+    setShareSuccess(null);
+    try {
+      const payload = {
+        recipient_email: recipientEmail.trim(),
+        include_pdf: includePdf,
+        idempotency_key: shareIdempotencyKey,
+      };
+      if (shareNote.trim()) {
+        payload.share_note = shareNote.trim();
+      }
+      if (expiresInHours !== "none") {
+        payload.expires_in_hours = Number(expiresInHours);
+      }
+      const created = await api.createReportShare(report.id, payload);
+      setShareSuccess(
+        `Shared finalized report with ${created.recipient_name || created.recipient_email} (Share ID: ${created.share_id}).`
+      );
+      setRecipientEmail("");
+      setShareNote("");
+      setShareIdempotencyKey(createIdempotencyKey());
+      await loadShares();
+    } catch (err) {
+      setShareError(err.message);
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const handleRevokeShare = async (share) => {
+    setRevokingShareId(share.share_id);
+    setShareError(null);
+    setShareSuccess(null);
+    try {
+      await api.revokeShare(share.share_id, share.version);
+      setShareSuccess(`Revoked access for ${share.recipient_email || share.recipient_doctor_id}.`);
+      await loadShares();
+    } catch (err) {
+      if (err.status === 409) {
+        setShareError(`${err.message} Share list has been refreshed.`);
+        await loadShares();
+      } else {
+        setShareError(err.message);
+      }
+    } finally {
+      setRevokingShareId(null);
     }
   };
 
@@ -577,6 +670,200 @@ export default function MedicalReportReviewView() {
           </div>
         </SectionCard>
       </div>
+
+      {isFinalized && (
+        <div style={{ marginTop: 18 }}>
+          <SectionCard
+            title="Share Finalized Report with Doctor"
+            subtitle="Encrypted immutable snapshot sharing — only FINALIZED reports can be shared"
+          >
+            {shareError && (
+              <div style={{ marginBottom: 12 }}>
+                <ErrorState title="Share Action Failed" description={shareError} />
+              </div>
+            )}
+
+            {shareSuccess && (
+              <div
+                style={{
+                  marginBottom: 12,
+                  padding: "10px 12px",
+                  borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--status-normal-border)",
+                  background: "var(--status-normal-bg)",
+                  color: "var(--status-normal-text)",
+                  fontSize: 13,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                }}
+              >
+                <CheckCircle2 size={14} />
+                {shareSuccess}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateShare} className="auth-stack" style={{ marginBottom: 18 }}>
+              <div className="two-col-grid">
+                <div className="auth-field">
+                  <label htmlFor="share-recipient-email">Recipient Doctor Email</label>
+                  <input
+                    id="share-recipient-email"
+                    type="email"
+                    className="select-input"
+                    placeholder="colleague@clinic.org"
+                    value={recipientEmail}
+                    disabled={sharing}
+                    onChange={(e) => {
+                      setRecipientEmail(e.target.value);
+                      setShareIdempotencyKey(createIdempotencyKey());
+                    }}
+                    required
+                  />
+                </div>
+
+                <div className="auth-field">
+                  <label htmlFor="share-expiration">Access Expiration</label>
+                  <select
+                    id="share-expiration"
+                    className="select-input"
+                    value={expiresInHours}
+                    disabled={sharing}
+                    onChange={(e) => {
+                      setExpiresInHours(e.target.value);
+                      setShareIdempotencyKey(createIdempotencyKey());
+                    }}
+                  >
+                    <option value="1">1 Hour</option>
+                    <option value="24">24 Hours</option>
+                    <option value="72">72 Hours (3 Days)</option>
+                    <option value="168">7 Days</option>
+                    <option value="720">30 Days</option>
+                    <option value="none">No Expiration</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="auth-field">
+                <label htmlFor="share-note">Optional Referral Note</label>
+                <textarea
+                  id="share-note"
+                  rows={2}
+                  maxLength={1000}
+                  className="select-input"
+                  placeholder="Optional clinical context for the consulting doctor..."
+                  value={shareNote}
+                  disabled={sharing}
+                  onChange={(e) => {
+                    setShareNote(e.target.value);
+                    setShareIdempotencyKey(createIdempotencyKey());
+                  }}
+                />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={includePdf}
+                    disabled={sharing}
+                    onChange={(e) => {
+                      setIncludePdf(e.target.checked);
+                      setShareIdempotencyKey(createIdempotencyKey());
+                    }}
+                  />
+                  <span>Include encrypted finalized PDF snapshot</span>
+                </label>
+
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={sharing || !recipientEmail.trim()}
+                >
+                  <Send size={14} />
+                  {sharing ? "Encrypting & Sharing..." : "Share Finalized Report"}
+                </button>
+              </div>
+            </form>
+
+            <h4 style={{ margin: "0 0 10px", fontSize: 14 }}>
+              Existing Report Shares ({reportShares.length})
+            </h4>
+            {loadingShares ? (
+              <LoadingState message="Loading report shares..." />
+            ) : reportShares.length === 0 ? (
+              <EmptyState
+                icon={Send}
+                title="Not Shared Yet"
+                description="Use the form above to share this finalized report with another registered doctor."
+              />
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Share ID</th>
+                      <th>Recipient</th>
+                      <th>Status</th>
+                      <th>Expires</th>
+                      <th>Acknowledged</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reportShares.map((s) => {
+                      const canRevoke = s.status === "sent" || s.status === "acknowledged";
+                      return (
+                        <tr key={s.share_id}>
+                          <td><code>{s.share_id}</code></td>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{s.recipient_name || "Doctor"}</div>
+                            <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                              {s.recipient_email}
+                            </div>
+                          </td>
+                          <td>
+                            <span
+                              className={`status-pill ${
+                                s.status === "acknowledged" || s.status === "sent" ? "ok" : "pending"
+                              }`}
+                            >
+                              {s.status}
+                            </span>
+                          </td>
+                          <td style={{ fontSize: 12 }}>
+                            {s.expires_at_utc ? new Date(s.expires_at_utc).toLocaleString() : "No expiration"}
+                          </td>
+                          <td style={{ fontSize: 12 }}>
+                            {s.acknowledged_at_utc
+                              ? new Date(s.acknowledged_at_utc).toLocaleString()
+                              : "Pending"}
+                          </td>
+                          <td>
+                            {canRevoke ? (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                disabled={revokingShareId === s.share_id}
+                                onClick={() => handleRevokeShare(s)}
+                              >
+                                <ShieldOff size={13} />
+                                {revokingShareId === s.share_id ? "Revoking..." : "Revoke Access"}
+                              </button>
+                            ) : (
+                              <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SectionCard>
+        </div>
+      )}
     </div>
   );
 }

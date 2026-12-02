@@ -283,4 +283,60 @@ export const api = {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
   },
+  createReportShare: (reportId, payload) =>
+    request(`/reports/${encodeURIComponent(reportId)}/shares`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getReportShares: (reportId) => request(`/reports/${encodeURIComponent(reportId)}/shares`),
+  getShareInbox: () => request("/shares/inbox"),
+  getSentShares: () => request("/shares/sent"),
+  openShare: (shareId) =>
+    request(`/shares/${encodeURIComponent(shareId)}/open`, {
+      method: "POST",
+    }),
+  acknowledgeShare: (shareId) =>
+    request(`/shares/${encodeURIComponent(shareId)}/acknowledge`, {
+      method: "POST",
+    }),
+  revokeShare: (shareId, expectedVersion) =>
+    request(`/shares/${encodeURIComponent(shareId)}/revoke`, {
+      method: "POST",
+      body: JSON.stringify({ expected_version: expectedVersion }),
+    }),
+  downloadSharePdf: async (shareId) => {
+    const response = await fetch(
+      `${API_BASE_URL}/shares/${encodeURIComponent(shareId)}/pdf`,
+      {
+        method: "GET",
+        credentials: "include",
+      }
+    );
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}: ${response.statusText}`;
+      try {
+        const errJson = await response.json();
+        if (errJson.detail) {
+          detail =
+            typeof errJson.detail === "string"
+              ? errJson.detail
+              : JSON.stringify(errJson.detail);
+        }
+      } catch {
+        // Non-JSON error response
+      }
+      const err = new Error(detail);
+      err.status = response.status;
+      throw err;
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `shared_ecg_report_${shareId}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  },
 };
