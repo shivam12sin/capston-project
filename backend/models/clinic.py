@@ -1,6 +1,7 @@
 """Clinic and ClinicMembership ORM models."""
 
 from datetime import datetime, timezone
+from typing import Optional
 from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,11 +18,13 @@ class Clinic(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     join_code_hash: Mapped[str] = mapped_column(Text, nullable=False)
     created_by_doctor_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("doctors.id"), nullable=False
     )
     created_at_utc: Mapped[str] = mapped_column(String(64), nullable=False, default=_utc_now_iso)
+    updated_at_utc: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
 
 class ClinicMembership(Base):
@@ -38,6 +41,6 @@ class ClinicMembership(Base):
     doctor_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("doctors.id", ondelete="CASCADE"), nullable=False
     )
-    role: Mapped[str] = mapped_column(String(32), nullable=False, default="member")
+    role: Mapped[str] = mapped_column(String(32), nullable=False, default="DOCTOR")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
     joined_at_utc: Mapped[str] = mapped_column(String(64), nullable=False, default=_utc_now_iso)

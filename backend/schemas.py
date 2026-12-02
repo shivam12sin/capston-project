@@ -207,3 +207,83 @@ class AuditEventResponse(BaseModel):
     report_id: Optional[str] = None
     detail: Optional[str] = None
     created_at_utc: str
+
+
+# --- Phase 3: Clinic & Patient Management Schemas ---
+
+
+class ClinicCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=160)
+    description: Optional[str] = Field(None, max_length=500)
+
+
+class ClinicUpdateRequest(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=160)
+    description: Optional[str] = Field(None, max_length=500)
+
+
+class ClinicResponse(BaseModel):
+    id: str
+    name: str
+    description: Optional[str] = None
+    created_by_doctor_id: str
+    my_role: str
+    member_count: int
+    created_at_utc: str
+    updated_at_utc: Optional[str] = None
+
+
+class ClinicMemberAddRequest(BaseModel):
+    email: Optional[str] = Field(None, min_length=3, max_length=254)
+    doctor_id: Optional[str] = Field(None, min_length=1, max_length=64)
+    role: str = Field("DOCTOR", description="Target clinic role: ADMIN or DOCTOR")
+
+
+class ClinicMemberResponse(BaseModel):
+    membership_id: str
+    clinic_id: str
+    doctor_id: str
+    full_name: str
+    email: str
+    specialty: str
+    role: str
+    status: str
+    joined_at_utc: str
+
+
+class PatientCreateRequest(BaseModel):
+    patient_code: str = Field(..., min_length=1, max_length=64)
+    full_name: str = Field(..., min_length=2, max_length=160)
+    date_of_birth: Optional[str] = Field(None, max_length=32)
+    sex: Optional[str] = Field(None, max_length=16)
+    notes: Optional[str] = Field(None, max_length=2000)
+
+
+class PatientUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=160)
+    date_of_birth: Optional[str] = Field(None, max_length=32)
+    sex: Optional[str] = Field(None, max_length=16)
+    notes: Optional[str] = Field(None, max_length=2000)
+
+
+class PatientResponse(BaseModel):
+    id: str
+    clinic_id: str
+    created_by_doctor_id: str
+    patient_code: str
+    full_name: str
+    date_of_birth: Optional[str] = None
+    sex: Optional[str] = None
+    notes: Optional[str] = None
+    is_archived: bool
+    archived_at_utc: Optional[str] = None
+    created_at_utc: str
+    updated_at_utc: Optional[str] = None
+
+
+class PatientListResponse(BaseModel):
+    items: List[PatientResponse]
+    total: int
+    page: int
+    page_size: int
+    clinic_id: str

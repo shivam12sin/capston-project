@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
@@ -17,6 +17,7 @@ class Patient(Base):
     __table_args__ = (
         UniqueConstraint("clinic_id", "patient_code", name="uq_clinic_patient_code"),
         Index("idx_patients_clinic", "clinic_id"),
+        Index("idx_patients_clinic_archived", "clinic_id", "is_archived", "full_name"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -31,4 +32,7 @@ class Patient(Base):
     date_of_birth: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     sex: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    archived_at_utc: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at_utc: Mapped[str] = mapped_column(String(64), nullable=False, default=_utc_now_iso)
+    updated_at_utc: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)

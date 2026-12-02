@@ -141,4 +141,43 @@ export const api = {
   acknowledgeSharedReport: (reportId) =>
     request(`/sharing/${encodeURIComponent(reportId)}/acknowledge`, { method: "POST" }),
   getAuditEvents: () => request("/sharing/audit"),
+
+  // Clinic & Patient Management (Phase 3)
+  getClinics: () => request("/clinics"),
+  createClinic: (body) => request("/clinics", { method: "POST", body: JSON.stringify(body) }),
+  getClinic: (clinicId) => request(`/clinics/${encodeURIComponent(clinicId)}`),
+  updateClinic: (clinicId, body) =>
+    request(`/clinics/${encodeURIComponent(clinicId)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  getClinicMembers: (clinicId) => request(`/clinics/${encodeURIComponent(clinicId)}/members`),
+  addClinicMember: (clinicId, body) =>
+    request(`/clinics/${encodeURIComponent(clinicId)}/members`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  removeClinicMember: (clinicId, doctorId) =>
+    request(`/clinics/${encodeURIComponent(clinicId)}/members/${encodeURIComponent(doctorId)}`, {
+      method: "DELETE",
+    }),
+  getClinicPatients: (clinicId, { q = "", includeArchived = false, page = 1, pageSize = 10 } = {}) => {
+    const params = new URLSearchParams({
+      include_archived: String(includeArchived),
+      page: String(page),
+      page_size: String(pageSize),
+    });
+    if (q.trim()) params.set("q", q.trim());
+    return request(`/clinics/${encodeURIComponent(clinicId)}/patients?${params.toString()}`);
+  },
+  registerPatient: (clinicId, body) =>
+    request(`/clinics/${encodeURIComponent(clinicId)}/patients`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getPatient: (patientId) => request(`/patients/${encodeURIComponent(patientId)}`),
+  updatePatient: (patientId, body) =>
+    request(`/patients/${encodeURIComponent(patientId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  archivePatient: (patientId) =>
+    request(`/patients/${encodeURIComponent(patientId)}/archive`, { method: "POST" }),
 };

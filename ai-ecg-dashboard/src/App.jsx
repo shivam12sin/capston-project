@@ -14,6 +14,9 @@ import FoundationPlaceholderView from "./components/FoundationPlaceholderView";
 import LoginPage from "./components/LoginPage";
 import RegisterPage from "./components/RegisterPage";
 import SettingsView from "./components/SettingsView";
+import ClinicsView from "./components/ClinicsView";
+import PatientsView from "./components/PatientsView";
+import PatientProfileView from "./components/PatientProfileView";
 import { api, clearCachedCsrf } from "./services/api";
 import "./App.css";
 
@@ -310,25 +313,11 @@ export default function App() {
                 }
               />
               <Route
-                path="/patients"
-                element={
-                  <FoundationPlaceholderView
-                    title="Patients"
-                    description="Clinic-scoped patient directory and registration."
-                    plannedPhase="Phase 3 (Clinic & Patient Management)"
-                  />
-                }
+                path="/clinics"
+                element={<ClinicsView currentDoctor={currentDoctor} />}
               />
-              <Route
-                path="/patients/:patientId"
-                element={
-                  <FoundationPlaceholderView
-                    title="Patient Profile"
-                    description="Patient demographics, ECG studies, and report history."
-                    plannedPhase="Phase 3 (Clinic & Patient Management)"
-                  />
-                }
-              />
+              <Route path="/patients" element={<PatientsView />} />
+              <Route path="/patients/:patientId" element={<PatientProfileView />} />
               <Route
                 path="/studies"
                 element={

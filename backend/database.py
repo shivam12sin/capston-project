@@ -75,6 +75,7 @@ def get_session_factory(database_url: Optional[str] = None) -> sessionmaker[Sess
 
 def get_db() -> Iterator[Session]:
     """FastAPI dependency yielding a scoped SQLAlchemy Session."""
+    init_sqlalchemy_models()
     session_factory = get_session_factory()
     db = session_factory()
     try:

@@ -1,5 +1,6 @@
 import {
   LayoutDashboard,
+  Building2,
   Users,
   FolderHeart,
   Activity,
@@ -13,6 +14,7 @@ import {
 
 export const NAV_ITEMS = [
   { id: "dashboard", path: "/", label: "Dashboard", icon: LayoutDashboard },
+  { id: "clinics", path: "/clinics", label: "Clinics", icon: Building2 },
   { id: "patients", path: "/patients", label: "Patients", icon: Users },
   { id: "studies", path: "/studies", label: "ECG Studies", icon: FolderHeart },
   { id: "analysis", path: "/analysis", label: "ECG Analysis", icon: Activity },
@@ -38,6 +40,7 @@ export const ALL_NAV_ITEMS = [
 
 export const PAGE_PATH_BY_ID = {
   dashboard: "/",
+  clinics: "/clinics",
   patients: "/patients",
   studies: "/studies",
   analysis: "/analysis",
