@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from backend.auth import get_current_doctor
+from backend.security.authorization import get_current_doctor
 from backend.database import get_connection, init_db, write_audit_event
 from backend.schemas import (
     AcknowledgeReportResponse,

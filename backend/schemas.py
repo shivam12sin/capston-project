@@ -130,6 +130,7 @@ class DoctorRegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
     specialty: str = Field("", max_length=120)
     password: str = Field(..., min_length=8, max_length=200)
+    confirm_password: Optional[str] = Field(None, max_length=200)
 
 
 class DoctorLoginRequest(BaseModel):
@@ -137,17 +138,31 @@ class DoctorLoginRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=200)
 
 
+class DoctorProfileUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=120)
+    specialty: Optional[str] = Field(None, max_length=120)
+
+
 class DoctorProfile(BaseModel):
     id: str
     email: str
     full_name: str
     specialty: str
+    email_verified: bool = False
     created_at_utc: str
+
+
+class DoctorDirectoryEntry(BaseModel):
+    id: str
+    email: str
+    full_name: str
+    specialty: str
 
 
 class AuthResponse(BaseModel):
     token: str
     expires_at_utc: str
+    csrf_token: Optional[str] = None
     doctor: DoctorProfile
 
 

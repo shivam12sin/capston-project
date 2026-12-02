@@ -12,14 +12,12 @@ import {
   ClipboardList,
 } from "lucide-react";
 import { api } from "../services/api";
-import AuthPanel from "./AuthPanel";
 import SectionCard from "./ui/SectionCard";
 import { EmptyState, ErrorState } from "./ui/StateFeedback";
 
 export default function MultiDoctorSharingPanel({
   backendOnline,
   currentDoctor,
-  onAuthSuccess,
   onLogout,
   activeRecord,
   predictionResult,
@@ -80,7 +78,15 @@ export default function MultiDoctorSharingPanel({
   }, [loadSharingData]);
 
   if (!currentDoctor) {
-    return <AuthPanel backendOnline={backendOnline} onAuthSuccess={onAuthSuccess} />;
+    return (
+      <SectionCard title="Doctor Sign In Required" subtitle="Authenticate to share or decrypt reports">
+        <EmptyState
+          icon={ShieldCheck}
+          title="Sign In Required"
+          description="Please sign in from the login page to send or decrypt doctor-to-doctor reports."
+        />
+      </SectionCard>
+    );
   }
 
   const handleSendToDoctor = async () => {

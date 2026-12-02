@@ -1,17 +1,36 @@
 import { useState, useEffect, useCallback } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { Menu, HeartPulse, ArrowLeft, LogIn, LogOut, UserCheck } from "lucide-react";
+import { Menu, HeartPulse, ArrowLeft, LogOut, UserCheck } from "lucide-react";
 import Sidebar from "./components/ui/Sidebar";
 import { ALL_NAV_ITEMS, PAGE_PATH_BY_ID } from "./constants/navigation";
 import StatusIndicator from "./components/ui/StatusIndicator";
+import { LoadingState } from "./components/ui/StateFeedback";
 import OverviewView from "./components/OverviewView";
 import ECGAnalysisView from "./components/ECGAnalysisView";
 import ReportsView from "./components/ReportsView";
 import SecureReportsView from "./components/SecureReportsView";
 import SystemInfoView from "./components/SystemInfoView";
 import FoundationPlaceholderView from "./components/FoundationPlaceholderView";
-import { api, getAuthToken, clearAuthToken } from "./services/api";
+import LoginPage from "./components/LoginPage";
+import RegisterPage from "./components/RegisterPage";
+import SettingsView from "./components/SettingsView";
+import { api, clearCachedCsrf } from "./services/api";
 import "./App.css";
+
+function ProtectedRoute({ authLoading, currentDoctor, children }) {
+  const location = useLocation();
+  if (authLoading) {
+    return (
+      <div className="auth-shell">
+        <LoadingState message="Verifying doctor session..." />
+      </div>
+    );
+  }
+  if (!currentDoctor) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+  return children;
+}
 
 export default function App() {
   const location = useLocation();
@@ -25,6 +44,9 @@ export default function App() {
   const [demoLoading, setDemoLoading] = useState(true);
   const [demoError, setDemoError] = useState(null);
 
+  const [authLoading, setAuthLoading] = useState(true);
+  const [currentDoctor, setCurrentDoctor] = useState(null);
+
   // Shared workstation state across ECG Analysis, Reports, and Secure Sharing
   const [selectedRecordId, setSelectedRecordId] = useState("");
   const [uploadedRecord, setUploadedRecord] = useState(null);
@@ -33,7 +55,6 @@ export default function App() {
   const [explainResult, setExplainResult] = useState(null);
   const [reportType, setReportType] = useState("full");
   const [doctorNotes, setDoctorNotes] = useState("");
-  const [currentDoctor, setCurrentDoctor] = useState(null);
 
   const handleNavigate = useCallback(
     (pageId) => {
@@ -49,11 +70,13 @@ export default function App() {
       setBackendHealth(health);
       if (health?.status !== "ok") {
         setDemoLoading(false);
+        setAuthLoading(false);
         return;
       }
     } catch {
       setBackendHealth({ status: "offline", device: null });
       setDemoLoading(false);
+      setAuthLoading(false);
       return;
     }
 
@@ -64,14 +87,13 @@ export default function App() {
       setBackendMetadata(null);
     }
 
-    if (getAuthToken()) {
-      try {
-        const doc = await api.getMe();
-        setCurrentDoctor(doc);
-      } catch {
-        clearAuthToken();
-        setCurrentDoctor(null);
-      }
+    try {
+      const doc = await api.getMe();
+      setCurrentDoctor(doc);
+    } catch {
+      setCurrentDoctor(null);
+    } finally {
+      setAuthLoading(false);
     }
 
     try {
@@ -122,18 +144,54 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      if (getAuthToken()) {
-        await api.logoutDoctor();
-      }
+      await api.logoutDoctor();
     } catch {
-      // Clear local session even if server session already expired
+      // Clear local state even if server session already expired
     } finally {
-      clearAuthToken();
+      clearCachedCsrf();
       setCurrentDoctor(null);
+      navigate("/login", { replace: true });
     }
   };
 
   const backendOnline = backendHealth?.status === "ok";
+  const isAuthPage = location.pathname === "/login" || location.pathname === "/register";
+
+  if (authLoading && !isAuthPage) {
+    return (
+      <div className="auth-shell">
+        <LoadingState message="Restoring authenticated doctor session..." />
+      </div>
+    );
+  }
+
+  if (isAuthPage) {
+    return (
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            currentDoctor ? (
+              <Navigate to="/" replace />
+            ) : (
+              <LoginPage backendOnline={backendOnline} onAuthSuccess={setCurrentDoctor} />
+            )
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            currentDoctor ? (
+              <Navigate to="/" replace />
+            ) : (
+              <RegisterPage backendOnline={backendOnline} onAuthSuccess={setCurrentDoctor} />
+            )
+          }
+        />
+      </Routes>
+    );
+  }
+
   const activeRecord =
     uploadedRecord ||
     demoRecords.find(
@@ -164,214 +222,207 @@ export default function App() {
   );
 
   return (
-    <div className="app-layout">
-      <Sidebar
-        backendHealth={backendHealth}
-        onRetryHealth={initBackend}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-      />
+    <ProtectedRoute authLoading={authLoading} currentDoctor={currentDoctor}>
+      <div className="app-layout">
+        <Sidebar
+          backendHealth={backendHealth}
+          onRetryHealth={initBackend}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+        />
 
-      <div className="main-area">
-        {/* Mobile Header */}
-        <header className="mobile-header">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <button
-              className="mobile-menu-btn"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation menu"
-            >
-              <Menu size={18} />
-            </button>
-            <div style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 700, fontSize: 14 }}>
-              <HeartPulse size={17} color="var(--teal-primary)" />
-              <span>ECG Intelligence · {activeNavLabel}</span>
-            </div>
-          </div>
-
-          <StatusIndicator
-            status={backendHealth?.status}
-            device={backendHealth?.device}
-            onRetry={initBackend}
-          />
-        </header>
-
-        {/* Desktop Top Bar */}
-        <header className="topbar">
-          <div className="topbar-meta">
-            <span>ECG Intelligence</span>
-            <span>/</span>
-            <strong>{activeNavLabel}</strong>
-            {activeRecord && (
-              <>
-                <span>·</span>
-                <span>Record: <strong>{activeRecord.record_id}</strong></span>
-              </>
-            )}
-          </div>
-
-          <div className="topbar-right">
-            {currentDoctor ? (
-              <div className="doctor-session-pill">
-                <UserCheck size={14} color="var(--teal-primary)" />
-                <span>{currentDoctor.full_name}</span>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={handleLogout}
-                  title="Sign out"
-                >
-                  <LogOut size={13} />
-                  Logout
-                </button>
-              </div>
-            ) : (
+        <div className="main-area">
+          {/* Mobile Header */}
+          <header className="mobile-header">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => navigate("/shared-with-me")}
+                className="mobile-menu-btn"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open navigation menu"
               >
-                <LogIn size={13} />
-                Doctor Sign In
+                <Menu size={18} />
               </button>
-            )}
+              <div style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 700, fontSize: 14 }}>
+                <HeartPulse size={17} color="var(--teal-primary)" />
+                <span>ECG Intelligence · {activeNavLabel}</span>
+              </div>
+            </div>
+
             <StatusIndicator
               status={backendHealth?.status}
               device={backendHealth?.device}
               onRetry={initBackend}
             />
-          </div>
-        </header>
+          </header>
 
-        <main className="page-container">
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <OverviewView
-                  backendHealth={backendHealth}
-                  backendMetadata={backendMetadata}
-                  demoRecords={demoRecords}
-                  demoError={demoError}
-                  onRetryInit={initBackend}
-                  onSelectRecord={handleSelectRecord}
-                  onNavigate={handleNavigate}
-                />
-              }
-            />
-            <Route
-              path="/patients"
-              element={
-                <FoundationPlaceholderView
-                  title="Patients"
-                  description="Clinic-scoped patient directory and registration."
-                  plannedPhase="Phase 3 (Clinic & Patient Management)"
-                />
-              }
-            />
-            <Route
-              path="/patients/:patientId"
-              element={
-                <FoundationPlaceholderView
-                  title="Patient Profile"
-                  description="Patient demographics, ECG studies, and report history."
-                  plannedPhase="Phase 3 (Clinic & Patient Management)"
-                />
-              }
-            />
-            <Route
-              path="/studies"
-              element={
-                <FoundationPlaceholderView
-                  title="ECG Studies"
-                  description="Persistent 12-lead ECG study uploads linked to patient records."
-                  plannedPhase="Phase 4 (ECG Study Management)"
-                />
-              }
-            />
-            <Route
-              path="/analysis"
-              element={
-                <ECGAnalysisView
-                  backendOnline={backendOnline}
-                  demoRecords={demoRecords}
-                  demoLoading={demoLoading}
-                  demoError={demoError}
-                  onRetryInit={initBackend}
-                  selectedRecordId={selectedRecordId}
-                  setSelectedRecordId={handleSelectRecord}
-                  uploadedRecord={uploadedRecord}
-                  onUploadRecord={handleUploadRecord}
-                  onClearUpload={() =>
-                    handleSelectRecord(selectedRecordId || demoRecords[0]?.record_id || "")
-                  }
-                  predictionResult={predictionResult}
-                  setPredictionResult={setPredictionResult}
-                  targetClass={targetClass}
-                  setTargetClass={setTargetClass}
-                  explainResult={explainResult}
-                  setExplainResult={setExplainResult}
-                  onNavigate={handleNavigate}
-                />
-              }
-            />
-            <Route
-              path="/reports"
-              element={
-                <ReportsView
-                  backendOnline={backendOnline}
-                  activeRecord={activeRecord}
-                  predictionResult={predictionResult}
-                  explainResult={explainResult}
-                  reportType={reportType}
-                  setReportType={setReportType}
-                  doctorNotes={doctorNotes}
-                  setDoctorNotes={setDoctorNotes}
-                  onRetryInit={initBackend}
-                  onNavigate={handleNavigate}
-                />
-              }
-            />
-            <Route path="/shared-with-me" element={secureSharingElement} />
-            <Route path="/sent-reports" element={secureSharingElement} />
-            <Route path="/security-audit" element={secureSharingElement} />
-            <Route path="/secure-sharing" element={<Navigate to="/shared-with-me" replace />} />
-            <Route
-              path="/research"
-              element={
-                <div>
-                  <div style={{ marginBottom: 14 }}>
-                    <button className="btn btn-outline btn-sm" onClick={() => navigate("/")}>
-                      <ArrowLeft size={13} />
-                      Back to Dashboard
-                    </button>
-                  </div>
-                  <SystemInfoView
+          {/* Desktop Top Bar */}
+          <header className="topbar">
+            <div className="topbar-meta">
+              <span>ECG Intelligence</span>
+              <span>/</span>
+              <strong>{activeNavLabel}</strong>
+              {activeRecord && (
+                <>
+                  <span>·</span>
+                  <span>Record: <strong>{activeRecord.record_id}</strong></span>
+                </>
+              )}
+            </div>
+
+            <div className="topbar-right">
+              {currentDoctor && (
+                <div className="doctor-session-pill">
+                  <UserCheck size={14} color="var(--teal-primary)" />
+                  <span>{currentDoctor.full_name}</span>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={handleLogout}
+                    title="Sign out"
+                  >
+                    <LogOut size={13} />
+                    Logout
+                  </button>
+                </div>
+              )}
+              <StatusIndicator
+                status={backendHealth?.status}
+                device={backendHealth?.device}
+                onRetry={initBackend}
+              />
+            </div>
+          </header>
+
+          <main className="page-container">
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  <OverviewView
                     backendHealth={backendHealth}
                     backendMetadata={backendMetadata}
+                    demoRecords={demoRecords}
+                    demoError={demoError}
+                    onRetryInit={initBackend}
+                    onSelectRecord={handleSelectRecord}
+                    onNavigate={handleNavigate}
                   />
-                </div>
-              }
-            />
-            <Route
-              path="/settings"
-              element={
-                <FoundationPlaceholderView
-                  title="Settings"
-                  description="Account security, clinic preferences, and key management settings."
-                  plannedPhase="Phase 2 (Authentication & Authorization)"
-                />
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </main>
+                }
+              />
+              <Route
+                path="/patients"
+                element={
+                  <FoundationPlaceholderView
+                    title="Patients"
+                    description="Clinic-scoped patient directory and registration."
+                    plannedPhase="Phase 3 (Clinic & Patient Management)"
+                  />
+                }
+              />
+              <Route
+                path="/patients/:patientId"
+                element={
+                  <FoundationPlaceholderView
+                    title="Patient Profile"
+                    description="Patient demographics, ECG studies, and report history."
+                    plannedPhase="Phase 3 (Clinic & Patient Management)"
+                  />
+                }
+              />
+              <Route
+                path="/studies"
+                element={
+                  <FoundationPlaceholderView
+                    title="ECG Studies"
+                    description="Persistent 12-lead ECG study uploads linked to patient records."
+                    plannedPhase="Phase 4 (ECG Study Management)"
+                  />
+                }
+              />
+              <Route
+                path="/analysis"
+                element={
+                  <ECGAnalysisView
+                    backendOnline={backendOnline}
+                    demoRecords={demoRecords}
+                    demoLoading={demoLoading}
+                    demoError={demoError}
+                    onRetryInit={initBackend}
+                    selectedRecordId={selectedRecordId}
+                    setSelectedRecordId={handleSelectRecord}
+                    uploadedRecord={uploadedRecord}
+                    onUploadRecord={handleUploadRecord}
+                    onClearUpload={() =>
+                      handleSelectRecord(selectedRecordId || demoRecords[0]?.record_id || "")
+                    }
+                    predictionResult={predictionResult}
+                    setPredictionResult={setPredictionResult}
+                    targetClass={targetClass}
+                    setTargetClass={setTargetClass}
+                    explainResult={explainResult}
+                    setExplainResult={setExplainResult}
+                    onNavigate={handleNavigate}
+                  />
+                }
+              />
+              <Route
+                path="/reports"
+                element={
+                  <ReportsView
+                    backendOnline={backendOnline}
+                    activeRecord={activeRecord}
+                    predictionResult={predictionResult}
+                    explainResult={explainResult}
+                    reportType={reportType}
+                    setReportType={setReportType}
+                    doctorNotes={doctorNotes}
+                    setDoctorNotes={setDoctorNotes}
+                    onRetryInit={initBackend}
+                    onNavigate={handleNavigate}
+                  />
+                }
+              />
+              <Route path="/shared-with-me" element={secureSharingElement} />
+              <Route path="/sent-reports" element={secureSharingElement} />
+              <Route path="/security-audit" element={secureSharingElement} />
+              <Route path="/secure-sharing" element={<Navigate to="/shared-with-me" replace />} />
+              <Route
+                path="/research"
+                element={
+                  <div>
+                    <div style={{ marginBottom: 14 }}>
+                      <button className="btn btn-outline btn-sm" onClick={() => navigate("/")}>
+                        <ArrowLeft size={13} />
+                        Back to Dashboard
+                      </button>
+                    </div>
+                    <SystemInfoView
+                      backendHealth={backendHealth}
+                      backendMetadata={backendMetadata}
+                    />
+                  </div>
+                }
+              />
+              <Route
+                path="/settings"
+                element={
+                  <SettingsView
+                    currentDoctor={currentDoctor}
+                    onProfileUpdated={setCurrentDoctor}
+                    onLogout={handleLogout}
+                  />
+                }
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </main>
 
-        <footer className="app-footer">
-          <span>ECG Intelligence</span>
-          <span>Research and educational use only. Not intended for clinical diagnosis.</span>
-        </footer>
+          <footer className="app-footer">
+            <span>ECG Intelligence</span>
+            <span>Research and educational use only. Not intended for clinical diagnosis.</span>
+          </footer>
+        </div>
       </div>
-    </div>
+    </ProtectedRoute>
   );
 }

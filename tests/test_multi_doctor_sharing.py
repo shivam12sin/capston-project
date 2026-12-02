@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from backend.app import app
 from backend.auth import hash_password, hash_token, verify_password
 from backend.database import get_connection, init_db
+from backend.security.rate_limit import auth_rate_limiter
 from ml.security.encryption import generate_key_b64
 from ml.security.replay_protection import global_replay_cache
 from ml.security.report_schema import build_report
@@ -27,9 +28,11 @@ def isolated_env(tmp_path, monkeypatch):
     db_file = tmp_path / "test_ecg_sharing.db"
     monkeypatch.setenv("SQLITE_DB_PATH", str(db_file))
     monkeypatch.setenv("AES_KEY_B64", generate_key_b64())
+    auth_rate_limiter.reset()
     global_replay_cache.reset()
     init_db(str(db_file))
     yield db_file
+    auth_rate_limiter.reset()
     global_replay_cache.reset()
 
 

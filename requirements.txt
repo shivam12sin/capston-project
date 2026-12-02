@@ -22,8 +22,9 @@ matplotlib>=3.8
 # --- ECG waveform reading ---
 wfdb>=4.1
 
-# --- Security: AES-GCM ---
+# --- Security: AES-GCM & Argon2id ---
 cryptography>=42.0
+argon2-cffi>=23.1
 
 # --- API layer ---
 fastapi>=0.110

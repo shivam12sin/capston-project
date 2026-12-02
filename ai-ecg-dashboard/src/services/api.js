@@ -1,49 +1,75 @@
 /**
- * API Service for ECG Capstone Backend.
- * Communicates with FastAPI server at VITE_API_URL or http://127.0.0.1:8000.
- * Never embeds secrets or encryption keys in browser code.
+ * API Service for ECG Intelligence Backend.
+ * Uses HttpOnly cookie sessions (`credentials: "include"`) and X-CSRF-Token headers.
+ * Never stores session tokens in localStorage/sessionStorage or embeds secret keys.
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-const TOKEN_STORAGE_KEY = "ecg_intelligence_session_token";
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-export function getAuthToken() {
+let cachedCsrfToken = null;
+
+function readCsrfCookie() {
   try {
-    return window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    const match = document.cookie
+      .split("; ")
+      .find((row) => row.startsWith("ecg_csrf="));
+    return match ? decodeURIComponent(match.split("=")[1]) : null;
   } catch {
     return null;
   }
 }
 
-export function setAuthToken(token) {
-  try {
-    if (token) {
-      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
-    }
-  } catch {
-    // Ignore storage errors in restricted contexts
+async function ensureCsrfToken() {
+  const fromCookie = readCsrfCookie();
+  if (fromCookie) {
+    cachedCsrfToken = fromCookie;
+    return fromCookie;
   }
+  if (cachedCsrfToken) {
+    return cachedCsrfToken;
+  }
+  const res = await fetch(`${API_BASE_URL}/auth/csrf`, {
+    method: "GET",
+    credentials: "include",
+  });
+  if (res.ok) {
+    const data = await res.json();
+    cachedCsrfToken = data.csrf_token || null;
+  }
+  return cachedCsrfToken;
 }
 
-export function clearAuthToken() {
-  try {
-    window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors
-  }
+export function clearCachedCsrf() {
+  cachedCsrfToken = null;
 }
 
 async function request(endpoint, options = {}) {
   const url = `${API_BASE_URL}${endpoint}`;
-  const token = getAuthToken();
+  const method = (options.method || "GET").toUpperCase();
+
+  let csrfHeader = {};
+  if (STATE_CHANGING_METHODS.has(method)) {
+    const csrfToken = await ensureCsrfToken();
+    if (csrfToken) {
+      csrfHeader = { "X-CSRF-Token": csrfToken };
+    }
+  }
+
   const headers = {
     "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...csrfHeader,
     ...options.headers,
   };
 
   try {
-    const response = await fetch(url, { ...options, headers });
+    const response = await fetch(url, {
+      ...options,
+      method,
+      headers,
+      credentials: "include",
+    });
+
     if (!response.ok) {
       let errorDetail = `HTTP ${response.status}: ${response.statusText}`;
       try {
@@ -83,11 +109,29 @@ export const api = {
   ingestPlaintextReport: (body) =>
     request("/reports/ingest-plaintext", { method: "POST", body: JSON.stringify(body) }),
 
-  // Multi-doctor auth & sharing
-  registerDoctor: (body) => request("/auth/register", { method: "POST", body: JSON.stringify(body) }),
-  loginDoctor: (body) => request("/auth/login", { method: "POST", body: JSON.stringify(body) }),
-  logoutDoctor: () => request("/auth/logout", { method: "POST" }),
+  // Authentication & Doctor Profile
+  getCsrf: () => request("/auth/csrf"),
+  registerDoctor: async (body) => {
+    const res = await request("/auth/register", { method: "POST", body: JSON.stringify(body) });
+    if (res?.csrf_token) cachedCsrfToken = res.csrf_token;
+    return res;
+  },
+  loginDoctor: async (body) => {
+    const res = await request("/auth/login", { method: "POST", body: JSON.stringify(body) });
+    if (res?.csrf_token) cachedCsrfToken = res.csrf_token;
+    return res;
+  },
+  logoutDoctor: async () => {
+    try {
+      return await request("/auth/logout", { method: "POST" });
+    } finally {
+      clearCachedCsrf();
+    }
+  },
   getMe: () => request("/auth/me"),
+  updateProfile: (body) => request("/auth/me", { method: "PATCH", body: JSON.stringify(body) }),
+
+  // Multi-Doctor Sharing
   getDoctors: () => request("/doctors"),
   sendSharedReport: (body) => request("/sharing/send", { method: "POST", body: JSON.stringify(body) }),
   getInbox: () => request("/sharing/inbox"),
