@@ -17,6 +17,7 @@ import uuid
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -241,6 +242,12 @@ def create_draft_report(
             detail=f"Cannot create a medical report from analysis in status '{pred.status}'.",
         )
 
+    existing_report = db.execute(
+        select(MedicalReport).where(MedicalReport.prediction_id == pred.id)
+    ).scalar_one_or_none()
+    if existing_report is not None:
+        return _report_to_response(db, existing_report)
+
     scope = _validate_scope(payload.report_scope)
 
     resolved_explanation_id: Optional[str] = None
@@ -298,7 +305,19 @@ def create_draft_report(
         report.id,
         f"Created DRAFT medical report {report.id} for analysis {pred.id} (study {study.id})",
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        concurrent_report = db.execute(
+            select(MedicalReport).where(MedicalReport.prediction_id == pred.id)
+        ).scalar_one_or_none()
+        if concurrent_report is not None:
+            return _report_to_response(db, concurrent_report)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A medical report already exists for this analysis.",
+        )
     db.refresh(report)
     return _report_to_response(db, report)
 
@@ -368,14 +387,27 @@ def update_report(
             ),
         )
 
+    content_changed = False
     if payload.report_scope is not None:
-        report.report_scope = _validate_scope(payload.report_scope)
+        new_scope = _validate_scope(payload.report_scope)
+        if new_scope != report.report_scope:
+            report.report_scope = new_scope
+            content_changed = True
     if payload.clinical_interpretation is not None:
-        report.clinical_interpretation = payload.clinical_interpretation.strip()
+        new_interp = payload.clinical_interpretation.strip()
+        if new_interp != (report.clinical_interpretation or ""):
+            report.clinical_interpretation = new_interp
+            content_changed = True
     if payload.recommendations is not None:
-        report.recommendations = payload.recommendations.strip()
+        new_rec = payload.recommendations.strip()
+        if new_rec != (report.recommendations or ""):
+            report.recommendations = new_rec
+            content_changed = True
     if payload.doctor_notes is not None:
-        report.doctor_notes = payload.doctor_notes.strip()
+        new_notes = payload.doctor_notes.strip()
+        if new_notes != (report.doctor_notes or ""):
+            report.doctor_notes = new_notes
+            content_changed = True
 
     now_iso = _utc_now_iso()
     event_type = "REPORT_UPDATED"
@@ -393,7 +425,7 @@ def update_report(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid lifecycle transition from '{report.status}' to '{target}'.",
             )
-        if report.status != "DRAFT":
+        if report.status != "DRAFT" and not (content_changed and payload.review_attestation):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Report is already in status '{report.status}' and cannot transition to 'REVIEWED'.",
@@ -413,6 +445,15 @@ def update_report(
         report.reviewed_at_utc = now_iso
         event_type = "REPORT_REVIEWED"
         audit_detail = f"Doctor {doctor_id} reviewed and attested medical report {report.id}"
+    elif report.status == "REVIEWED" and content_changed:
+        # Modifying a REVIEWED report without re-attestation invalidates the prior review
+        report.status = "DRAFT"
+        report.reviewed_by_doctor_id = None
+        report.reviewed_at_utc = None
+        event_type = "REPORT_REVIEW_INVALIDATED"
+        audit_detail = (
+            f"Content modified on REVIEWED report {report.id}; prior review invalidated and returned to DRAFT"
+        )
 
     report.updated_at_utc = now_iso
     _audit(db, event_type, doctor_id, report.id, audit_detail)

@@ -83,7 +83,9 @@ async function request(endpoint, options = {}) {
       } catch {
         // Response was not JSON
       }
-      throw new Error(errorDetail);
+      const httpError = new Error(errorDetail);
+      httpError.status = response.status;
+      throw httpError;
     }
     return await response.json();
   } catch (err) {
@@ -228,4 +230,57 @@ export const api = {
   getPatientAnalyses: (patientId) => request(`/patients/${encodeURIComponent(patientId)}/analyses`),
   getAnalysisDetail: (analysisId) => request(`/analyses/${encodeURIComponent(analysisId)}`),
   getAnalysisExplanation: (analysisId) => request(`/analyses/${encodeURIComponent(analysisId)}/explanation`),
+  createMedicalReport: (analysisId, payload = {}) =>
+    request(`/analyses/${encodeURIComponent(analysisId)}/reports`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getPatientReports: (patientId) => request(`/patients/${encodeURIComponent(patientId)}/reports`),
+  getStudyReports: (studyId) => request(`/studies/${encodeURIComponent(studyId)}/reports`),
+  getMedicalReport: (reportId) => request(`/reports/${encodeURIComponent(reportId)}`),
+  updateMedicalReport: (reportId, payload) =>
+    request(`/reports/${encodeURIComponent(reportId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  finalizeMedicalReport: (reportId, expectedVersion) =>
+    request(`/reports/${encodeURIComponent(reportId)}/finalize`, {
+      method: "POST",
+      body: JSON.stringify({ expected_version: expectedVersion }),
+    }),
+  downloadMedicalReportPdf: async (reportId) => {
+    const response = await fetch(
+      `${API_BASE_URL}/reports/${encodeURIComponent(reportId)}/pdf`,
+      {
+        method: "GET",
+        credentials: "include",
+      }
+    );
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}: ${response.statusText}`;
+      try {
+        const errJson = await response.json();
+        if (errJson.detail) {
+          detail =
+            typeof errJson.detail === "string"
+              ? errJson.detail
+              : JSON.stringify(errJson.detail);
+        }
+      } catch {
+        // Non-JSON error response
+      }
+      const err = new Error(detail);
+      err.status = response.status;
+      throw err;
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ecg_report_${reportId}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  },
 };

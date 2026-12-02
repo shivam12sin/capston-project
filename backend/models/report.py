@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.database import Base
@@ -22,6 +22,13 @@ class MedicalReport(Base):
         Index("idx_medical_reports_study", "study_id"),
         Index("idx_medical_reports_prediction", "prediction_id"),
         Index("idx_medical_reports_study_status", "study_id", "status"),
+        Index(
+            "uq_medical_reports_prediction",
+            "prediction_id",
+            unique=True,
+            sqlite_where=text("prediction_id IS NOT NULL"),
+            postgresql_where=text("prediction_id IS NOT NULL"),
+        ),
         CheckConstraint("status IN ('DRAFT', 'REVIEWED', 'FINALIZED')", name="ck_medical_reports_status"),
     )
 

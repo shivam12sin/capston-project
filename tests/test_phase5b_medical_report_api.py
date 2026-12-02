@@ -367,3 +367,74 @@ def test_cross_clinic_idor_unauthenticated_and_membership_revocation(tmp_path):
         ).status_code
         == 403
     )
+
+
+def test_editing_reviewed_report_invalidates_review_and_returns_to_draft(tmp_path):
+    client, _, _, patient_id, headers = _register_doctor_with_patient()
+    _, analysis = _create_completed_analysis(client, patient_id, headers, tmp_path)
+
+    draft = client.post(
+        f"/analyses/{analysis['id']}/reports",
+        headers=headers,
+        json={"clinical_interpretation": "Initial interpretation."},
+    ).json()
+    reviewed = client.patch(
+        f"/reports/{draft['id']}",
+        headers=headers,
+        json={"expected_version": draft["version"], "target_status": "REVIEWED", "review_attestation": True},
+    ).json()
+    assert reviewed["status"] == "REVIEWED"
+    assert reviewed["reviewed_by_doctor_id"] is not None
+
+    # Edit content on REVIEWED report without re-attesting -> invalidates review & returns to DRAFT
+    edited = client.patch(
+        f"/reports/{reviewed['id']}",
+        headers=headers,
+        json={"expected_version": reviewed["version"], "recommendations": "Updated recommendation."},
+    )
+    assert edited.status_code == 200
+    edited_data = edited.json()
+    assert edited_data["status"] == "DRAFT"
+    assert edited_data["reviewed_by_doctor_id"] is None
+    assert edited_data["reviewed_at_utc"] is None
+
+    # Cannot finalize until re-reviewed
+    assert (
+        client.post(
+            f"/reports/{reviewed['id']}/finalize",
+            headers=headers,
+            json={"expected_version": edited_data["version"]},
+        ).status_code
+        == 409
+    )
+
+    with get_session_factory()() as db:
+        events = {
+            e.event_type
+            for e in db.execute(select(AuditEvent).where(AuditEvent.report_id == reviewed["id"]))
+            .scalars()
+            .all()
+        }
+        assert "REPORT_REVIEW_INVALIDATED" in events
+
+
+def test_concurrent_report_creation_for_same_prediction_does_not_duplicate(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    client, _, _, patient_id, headers = _register_doctor_with_patient()
+    _, analysis = _create_completed_analysis(client, patient_id, headers, tmp_path)
+
+    def _create_once():
+        return client.post(
+            f"/analyses/{analysis['id']}/reports",
+            headers=headers,
+            json={"clinical_interpretation": "Concurrent creation check."},
+        )
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        responses = [f.result() for f in [pool.submit(_create_once) for _ in range(3)]]
+
+    assert all(r.status_code == 201 for r in responses)
+    ids = {r.json()["id"] for r in responses}
+    assert len(ids) == 1
+    assert len(client.get(f"/patients/{patient_id}/reports").json()) == 1

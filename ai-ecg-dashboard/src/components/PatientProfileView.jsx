@@ -14,6 +14,7 @@ import {
   History,
   Eye,
   Info,
+  FileCheck2,
 } from "lucide-react";
 import { api } from "../services/api";
 import RealECGChart from "./RealECGChart";
@@ -67,18 +68,26 @@ export default function PatientProfileView() {
   const [loadingAnalysisId, setLoadingAnalysisId] = useState(null);
   const [analysisError, setAnalysisError] = useState(null);
 
+  // Phase 5D: Persisted medical reports state
+  const [patientReports, setPatientReports] = useState([]);
+  const [creatingReportAnalysisId, setCreatingReportAnalysisId] = useState(null);
+  const [downloadingReportId, setDownloadingReportId] = useState(null);
+  const [reportActionError, setReportActionError] = useState(null);
+
   const loadProfile = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [p, studyList, analysisList] = await Promise.all([
+      const [p, studyList, analysisList, reportList] = await Promise.all([
         api.getPatient(patientId),
         api.getPatientStudies(patientId),
         api.getPatientAnalyses(patientId).catch(() => []),
+        api.getPatientReports(patientId).catch(() => []),
       ]);
       setPatient(p);
       setStudies(studyList);
       setPatientAnalyses(analysisList);
+      setPatientReports(reportList);
       setFullName(p.full_name || "");
       setDob(p.date_of_birth || "");
       setSex(p.sex || "");
@@ -227,6 +236,39 @@ export default function PatientProfileView() {
       setAnalysisError(err.message);
     } finally {
       setAnalyzingStudyId(null);
+    }
+  };
+
+  const handleCreateOrOpenReport = async (analysisId) => {
+    const existing = patientReports.find((r) => r.prediction_id === analysisId);
+    if (existing) {
+      navigate(`/reports/${encodeURIComponent(existing.id)}`);
+      return;
+    }
+    setCreatingReportAnalysisId(analysisId);
+    setReportActionError(null);
+    try {
+      const created = await api.createMedicalReport(analysisId, {
+        report_scope: "full_explainable",
+      });
+      setPatientReports((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
+      navigate(`/reports/${encodeURIComponent(created.id)}`);
+    } catch (err) {
+      setReportActionError(err.message);
+    } finally {
+      setCreatingReportAnalysisId(null);
+    }
+  };
+
+  const handleDownloadReportPdf = async (reportId) => {
+    setDownloadingReportId(reportId);
+    setReportActionError(null);
+    try {
+      await api.downloadMedicalReportPdf(reportId);
+    } catch (err) {
+      setReportActionError(err.message);
+    } finally {
+      setDownloadingReportId(null);
     }
   };
 
@@ -710,6 +752,29 @@ export default function PatientProfileView() {
                         <Info size={13} />
                         Calibrated multi-label model probabilities (T=1.113) are decision-support estimates, not a definitive clinical diagnosis.
                       </p>
+                      <div style={{ marginTop: 10 }}>
+                        {(() => {
+                          const linkedReport = patientReports.find(
+                            (r) => r.prediction_id === activeAnalysis.id
+                          );
+                          const isCreating = creatingReportAnalysisId === activeAnalysis.id;
+                          return (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={isCreating}
+                              onClick={() => handleCreateOrOpenReport(activeAnalysis.id)}
+                            >
+                              <FileCheck2 size={14} />
+                              {isCreating
+                                ? "Opening Report..."
+                                : linkedReport
+                                  ? `Open Report (${linkedReport.status})`
+                                  : "Create Medical Report"}
+                            </button>
+                          );
+                        })()}
+                      </div>
                     </div>
 
                     {activeWaveform && activeExplanation && (
@@ -780,6 +845,8 @@ export default function PatientProfileView() {
                 <tbody>
                   {patientAnalyses.map((ana) => {
                     const studyMatch = studies.find((s) => s.id === ana.study_id);
+                    const linkedReport = patientReports.find((r) => r.prediction_id === ana.id);
+                    const isCreating = creatingReportAnalysisId === ana.id;
                     return (
                       <tr key={ana.id}>
                         <td><code>{ana.id}</code></td>
@@ -798,15 +865,114 @@ export default function PatientProfileView() {
                         <td>{ana.requested_by_doctor_name || ana.requested_by_doctor_id || "—"}</td>
                         <td style={{ fontSize: 12 }}>{new Date(ana.created_at_utc).toLocaleString()}</td>
                         <td>
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            disabled={loadingAnalysisId === ana.id}
-                            onClick={() => handleOpenSavedAnalysis(ana, studyMatch)}
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              disabled={loadingAnalysisId === ana.id}
+                              onClick={() => handleOpenSavedAnalysis(ana, studyMatch)}
+                            >
+                              <Eye size={13} />
+                              {loadingAnalysisId === ana.id ? "Loading..." : "Open Saved Result"}
+                            </button>
+                            {ana.status === "COMPLETED" && (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={isCreating}
+                                onClick={() => handleCreateOrOpenReport(ana.id)}
+                              >
+                                <FileCheck2 size={13} />
+                                {isCreating
+                                  ? "Creating..."
+                                  : linkedReport
+                                    ? `Open Report (${linkedReport.status})`
+                                    : "Create Medical Report"}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+      </div>
+
+      <div style={{ marginTop: 18 }}>
+        <SectionCard
+          title={`Medical Reports (${patientReports.length})`}
+          subtitle="Doctor-reviewed ECG reports and finalized clinical PDFs"
+        >
+          {reportActionError && (
+            <div style={{ marginBottom: 12 }}>
+              <ErrorState title="Medical Report Error" description={reportActionError} />
+            </div>
+          )}
+
+          {patientReports.length === 0 ? (
+            <EmptyState
+              icon={FileCheck2}
+              title="No Medical Reports Yet"
+              description="Create a medical report from any completed AI analysis above to document your clinical interpretation and generate a PDF."
+            />
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Report ID</th>
+                    <th>Study</th>
+                    <th>Status</th>
+                    <th>Author</th>
+                    <th>Created (UTC)</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {patientReports.map((rep) => {
+                    const studyMatch = studies.find((s) => s.id === rep.study_id);
+                    const isFinalized = rep.status === "FINALIZED";
+                    return (
+                      <tr key={rep.id}>
+                        <td><code>{rep.id}</code></td>
+                        <td>{studyMatch?.record_label || rep.study_id}</td>
+                        <td>
+                          <span
+                            className={`status-pill ${
+                              rep.status === "FINALIZED" || rep.status === "REVIEWED" ? "ok" : "pending"
+                            }`}
                           >
-                            <Eye size={13} />
-                            {loadingAnalysisId === ana.id ? "Loading..." : "Open Saved Result"}
-                          </button>
+                            {rep.status}
+                          </span>
+                        </td>
+                        <td>{rep.author_doctor_name || rep.author_doctor_id}</td>
+                        <td style={{ fontSize: 12 }}>{new Date(rep.created_at_utc).toLocaleString()}</td>
+                        <td>
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => navigate(`/reports/${encodeURIComponent(rep.id)}`)}
+                            >
+                              <Eye size={13} />
+                              {isFinalized ? "View Report" : "Review / Edit"}
+                            </button>
+                            {isFinalized && rep.has_pdf && (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={downloadingReportId === rep.id}
+                                onClick={() => handleDownloadReportPdf(rep.id)}
+                              >
+                                <Download size={13} />
+                                {downloadingReportId === rep.id ? "Downloading..." : "Download PDF"}
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );

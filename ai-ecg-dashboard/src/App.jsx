@@ -17,6 +17,7 @@ import SettingsView from "./components/SettingsView";
 import ClinicsView from "./components/ClinicsView";
 import PatientsView from "./components/PatientsView";
 import PatientProfileView from "./components/PatientProfileView";
+import MedicalReportReviewView from "./components/MedicalReportReviewView";
 import { api, clearCachedCsrf } from "./services/api";
 import "./App.css";
 
@@ -354,6 +355,7 @@ export default function App() {
                   />
                 }
               />
+              <Route path="/reports/:reportId" element={<MedicalReportReviewView />} />
               <Route
                 path="/reports"
                 element={

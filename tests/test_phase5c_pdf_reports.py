@@ -218,8 +218,10 @@ def test_finalize_rejections_and_failure_cleanup(tmp_path, monkeypatch):
     client, _, _, patient_id, headers = _register_doctor_with_patient()
     _, analysis, reviewed = _create_reviewed_report(client, patient_id, headers, tmp_path)
 
-    # DRAFT cannot be finalized directly
-    draft2 = client.post(f"/analyses/{analysis['id']}/reports", headers=headers, json={}).json()
+    # DRAFT cannot be finalized directly (force_new analysis for a separate DRAFT report)
+    ana2 = client.post(f"/studies/{reviewed['study_id']}/analyses", headers=headers, json={"force_new": True}).json()
+    draft2 = client.post(f"/analyses/{ana2['id']}/reports", headers=headers, json={}).json()
+    assert draft2["status"] == "DRAFT"
     assert (
         client.post(
             f"/reports/{draft2['id']}/finalize",
