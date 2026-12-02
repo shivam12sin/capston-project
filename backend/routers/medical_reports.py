@@ -2,12 +2,13 @@
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, status
+from fastapi import APIRouter, Body, Depends, Response, status
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
 from backend.schemas import (
     MedicalReportCreateRequest,
+    MedicalReportFinalizeRequest,
     MedicalReportResponse,
     MedicalReportUpdateRequest,
 )
@@ -72,3 +73,33 @@ def update_report_route(
 ):
     """Update permitted draft fields or transition DRAFT -> REVIEWED with optimistic concurrency."""
     return report_service.update_report(db, report_id, current_doctor["id"], payload)
+
+
+@router.post("/reports/{report_id}/finalize", response_model=MedicalReportResponse)
+def finalize_report_route(
+    report_id: str,
+    payload: MedicalReportFinalizeRequest,
+    current_doctor: Dict[str, Any] = Depends(get_current_doctor),
+    db: Session = Depends(get_db),
+):
+    """Generate and privately store a PDF report, then mark the REVIEWED report FINALIZED."""
+    return report_service.finalize_report(db, report_id, current_doctor["id"], payload)
+
+
+@router.get("/reports/{report_id}/pdf")
+def download_report_pdf_route(
+    report_id: str,
+    current_doctor: Dict[str, Any] = Depends(get_current_doctor),
+    db: Session = Depends(get_db),
+):
+    """Stream the verified finalized PDF report to an authorized clinic doctor."""
+    report, pdf_bytes = report_service.download_report_pdf(db, report_id, current_doctor["id"])
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="ecg_report_{report.id}.pdf"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )

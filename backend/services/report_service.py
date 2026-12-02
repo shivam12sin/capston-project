@@ -8,7 +8,10 @@ and audit logging. PDF generation and finalization belong to Phase 5C.
 """
 
 from datetime import datetime, timezone
+import hashlib
 import json
+import logging
+import threading
 from typing import Dict, List, Optional
 import uuid
 
@@ -27,6 +30,7 @@ from backend.models.report import MedicalReport
 from backend.schemas import (
     MedicalReportAIAnalysisSummary,
     MedicalReportCreateRequest,
+    MedicalReportFinalizeRequest,
     MedicalReportResponse,
     MedicalReportUpdateRequest,
 )
@@ -36,8 +40,22 @@ from backend.services.analysis_service import (
     _load_authorized_study,
     _prediction_to_response,
 )
+from backend.services.pdf_report_service import generate_medical_report_pdf
+from backend.storage.private_storage import build_storage_key, get_storage_backend
 
 ALLOWED_REPORT_SCOPES = {"summary", "full_explainable"}
+logger = logging.getLogger(__name__)
+_report_locks_guard = threading.Lock()
+_report_locks: Dict[str, threading.Lock] = {}
+
+
+def _get_report_lock(report_id: str) -> threading.Lock:
+    with _report_locks_guard:
+        lock = _report_locks.get(report_id)
+        if lock is None:
+            lock = threading.Lock()
+            _report_locks[report_id] = lock
+        return lock
 
 
 def _utc_now_iso() -> str:
@@ -425,3 +443,206 @@ def prepare_finalization_context(
             detail=f"Only REVIEWED reports can be finalized (current status: '{report.status}').",
         )
     return report, study, patient
+
+
+def finalize_report(
+    db: Session,
+    report_id: str,
+    doctor_id: str,
+    payload: MedicalReportFinalizeRequest,
+) -> MedicalReportResponse:
+    """Generate and privately store a PDF report, then atomically mark the report FINALIZED."""
+    lock = _get_report_lock(report_id)
+    with lock:
+        # Phase 1: Short read/validation without holding a write transaction during PDF generation
+        report, study, patient = prepare_finalization_context(db, report_id, doctor_id)
+        if report.pdf_storage_key:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Medical report already has a finalized PDF and cannot be overwritten.",
+            )
+        if report.version != payload.expected_version:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Concurrent modification detected (expected version {payload.expected_version}, "
+                    f"current version {report.version}). Reload the report and retry."
+                ),
+            )
+        if not (report.clinical_interpretation or "").strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Doctor clinical_interpretation is required before finalizing a report.",
+            )
+
+        now_iso = _utc_now_iso()
+        author_name = _doctor_name(db, report.author_doctor_id)
+        reviewer_name = _doctor_name(db, report.reviewed_by_doctor_id)
+        finalizer_name = _doctor_name(db, doctor_id)
+        ai_summary_model = _build_ai_summary(db, report)
+
+        report_snapshot = {
+            "id": report.id,
+            "report_scope": report.report_scope,
+            "created_at_utc": report.created_at_utc,
+            "finalized_at_utc": now_iso,
+            "author_doctor_name": author_name,
+            "reviewed_by_doctor_name": reviewer_name,
+            "reviewed_at_utc": report.reviewed_at_utc,
+            "finalized_by_doctor_name": finalizer_name,
+            "clinical_interpretation": report.clinical_interpretation,
+            "recommendations": report.recommendations,
+            "doctor_notes": report.doctor_notes,
+        }
+        patient_snapshot = {
+            "patient_code": patient.patient_code,
+            "full_name": patient.full_name,
+            "date_of_birth": patient.date_of_birth,
+            "sex": patient.sex,
+        }
+        study_snapshot = {
+            "record_label": study.record_label,
+            "original_filename": study.original_filename,
+            "source_format": study.source_format,
+            "sampling_rate_hz": study.sampling_rate_hz,
+            "num_samples": study.num_samples,
+        }
+        ai_snapshot = ai_summary_model.model_dump() if ai_summary_model is not None else None
+        clinic_id = study.clinic_id
+        study_id = study.id
+        # End read transaction before CPU/storage I/O
+        db.rollback()
+
+        # Phase 2: Render PDF and store privately outside DB transaction (unique per attempt)
+        storage = get_storage_backend()
+        attempt_id = uuid.uuid4().hex[:12]
+        pdf_key = build_storage_key(clinic_id, study_id, f"report_{report_id}_{attempt_id}.pdf")
+        try:
+            pdf_bytes = generate_medical_report_pdf(
+                report_data=report_snapshot,
+                patient_data=patient_snapshot,
+                study_data=study_snapshot,
+                ai_summary=ai_snapshot,
+            )
+            pdf_checksum = hashlib.sha256(pdf_bytes).hexdigest()
+            storage.put_bytes(pdf_key, pdf_bytes, content_type="application/pdf")
+        except Exception as exc:
+            try:
+                storage.delete(pdf_key)
+            except Exception as cleanup_exc:
+                logger.warning(
+                    "Failed to clean up PDF artifact %s after generation/storage error: %s",
+                    pdf_key,
+                    cleanup_exc,
+                )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Failed to generate or store report PDF: {exc}",
+            )
+
+        # Phase 3: Atomically mark FINALIZED in DB
+        try:
+            fresh_report = db.execute(
+                select(MedicalReport).where(MedicalReport.id == report_id)
+            ).scalar_one()
+            if fresh_report.status != "REVIEWED" or fresh_report.pdf_storage_key:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Medical report was already finalized concurrently.",
+                )
+            if fresh_report.version != payload.expected_version:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Concurrent modification detected while finalizing report.",
+                )
+
+            fresh_report.status = "FINALIZED"
+            fresh_report.pdf_storage_key = pdf_key
+            fresh_report.pdf_checksum_sha256 = pdf_checksum
+            fresh_report.pdf_generated_at_utc = now_iso
+            fresh_report.finalized_by_doctor_id = doctor_id
+            fresh_report.finalized_at_utc = now_iso
+            fresh_report.updated_at_utc = now_iso
+
+            _audit(
+                db,
+                "REPORT_FINALIZED",
+                doctor_id,
+                fresh_report.id,
+                f"Finalized medical report {fresh_report.id} with PDF checksum {pdf_checksum[:12]}",
+            )
+            db.commit()
+            db.refresh(fresh_report)
+            return _report_to_response(db, fresh_report)
+        except HTTPException:
+            db.rollback()
+            try:
+                storage.delete(pdf_key)
+            except Exception as cleanup_exc:
+                logger.warning("Failed to clean up PDF artifact %s: %s", pdf_key, cleanup_exc)
+            raise
+        except StaleDataError:
+            db.rollback()
+            try:
+                storage.delete(pdf_key)
+            except Exception as cleanup_exc:
+                logger.warning("Failed to clean up PDF artifact %s: %s", pdf_key, cleanup_exc)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Concurrent modification detected while finalizing report.",
+            )
+        except Exception:
+            db.rollback()
+            try:
+                storage.delete(pdf_key)
+            except Exception as cleanup_exc:
+                logger.warning("Failed to clean up PDF artifact %s: %s", pdf_key, cleanup_exc)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to persist finalized medical report.",
+            )
+
+
+def download_report_pdf(
+    db: Session,
+    report_id: str,
+    doctor_id: str,
+) -> tuple[MedicalReport, bytes]:
+    """Verify clinic authorization, FINALIZED status, and SHA-256 integrity, then return PDF bytes."""
+    report, _, _ = _load_authorized_report(db, report_id, doctor_id)
+    if report.status != "FINALIZED":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"PDF download is only available for FINALIZED reports (current status: '{report.status}').",
+        )
+    if not report.pdf_storage_key or not report.pdf_checksum_sha256:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Finalized report PDF metadata is missing.",
+        )
+
+    storage = get_storage_backend()
+    try:
+        pdf_bytes = storage.get_bytes(report.pdf_storage_key)
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Finalized report PDF artifact was not found in private storage.",
+        )
+
+    actual_checksum = hashlib.sha256(pdf_bytes).hexdigest()
+    if actual_checksum != report.pdf_checksum_sha256:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Stored report PDF failed SHA-256 integrity verification.",
+        )
+
+    _audit(
+        db,
+        "REPORT_PDF_DOWNLOADED",
+        doctor_id,
+        report.id,
+        f"Downloaded finalized PDF for medical report {report.id}",
+    )
+    db.commit()
+    return report, pdf_bytes

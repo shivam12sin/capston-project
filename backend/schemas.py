@@ -400,6 +400,10 @@ class MedicalReportUpdateRequest(BaseModel):
     )
 
 
+class MedicalReportFinalizeRequest(BaseModel):
+    expected_version: int = Field(..., ge=1, description="Required optimistic concurrency version.")
+
+
 class MedicalReportAIAnalysisSummary(BaseModel):
     analysis_id: str
     status: str
