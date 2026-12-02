@@ -375,3 +375,74 @@ class AnalysisExplanationResponse(BaseModel):
     model_version: str
     disclaimer: str
     created_at_utc: str
+
+
+# --- Phase 5B: Doctor Review & Medical Report Lifecycle Schemas ---
+
+
+class MedicalReportCreateRequest(BaseModel):
+    report_scope: str = Field("full_explainable", description="summary or full_explainable")
+    clinical_interpretation: Optional[str] = Field(None, max_length=8000)
+    recommendations: Optional[str] = Field(None, max_length=4000)
+    doctor_notes: Optional[str] = Field(None, max_length=4000)
+    explanation_id: Optional[str] = Field(None, max_length=64)
+
+
+class MedicalReportUpdateRequest(BaseModel):
+    expected_version: int = Field(..., ge=1, description="Required optimistic concurrency version.")
+    clinical_interpretation: Optional[str] = Field(None, max_length=8000)
+    recommendations: Optional[str] = Field(None, max_length=4000)
+    doctor_notes: Optional[str] = Field(None, max_length=4000)
+    report_scope: Optional[str] = Field(None)
+    target_status: Optional[str] = Field(None, description="Optional transition target (REVIEWED).")
+    review_attestation: bool = Field(
+        False, description="Explicit doctor attestation required when transitioning DRAFT -> REVIEWED."
+    )
+
+
+class MedicalReportAIAnalysisSummary(BaseModel):
+    analysis_id: str
+    status: str
+    predicted_class: Optional[str] = None
+    predicted_class_probability: Optional[float] = None
+    probabilities: Dict[str, float] = Field(default_factory=dict)
+    model_name: str
+    model_version: str
+    temperature: Optional[float] = None
+    has_explanation: bool = False
+    explanation_id: Optional[str] = None
+    explanation_target_class: Optional[str] = None
+    peak_activation_time_s: Optional[float] = None
+    top_activating_leads: List[Dict[str, Any]] = Field(default_factory=list)
+    disclaimer: str
+    completed_at_utc: Optional[str] = None
+
+
+class MedicalReportResponse(BaseModel):
+    id: str
+    study_id: str
+    patient_id: str
+    clinic_id: str
+    prediction_id: Optional[str] = None
+    explanation_id: Optional[str] = None
+    status: str
+    report_scope: str
+    version: int
+    schema_version: str
+    author_doctor_id: str
+    author_doctor_name: Optional[str] = None
+    clinical_interpretation: Optional[str] = None
+    recommendations: Optional[str] = None
+    doctor_notes: Optional[str] = None
+    reviewed_by_doctor_id: Optional[str] = None
+    reviewed_by_doctor_name: Optional[str] = None
+    reviewed_at_utc: Optional[str] = None
+    finalized_by_doctor_id: Optional[str] = None
+    finalized_by_doctor_name: Optional[str] = None
+    finalized_at_utc: Optional[str] = None
+    has_pdf: bool = False
+    pdf_checksum_sha256: Optional[str] = None
+    pdf_generated_at_utc: Optional[str] = None
+    ai_analysis_summary: Optional[MedicalReportAIAnalysisSummary] = None
+    created_at_utc: str
+    updated_at_utc: Optional[str] = None
