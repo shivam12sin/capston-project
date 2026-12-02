@@ -12,7 +12,19 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import CORS_ORIGINS
-from backend.routers import analyses, auth, clinics, medical_reports, patients, reports, research, sharing, studies, system
+from backend.routers import (
+    analyses,
+    auth,
+    clinics,
+    medical_reports,
+    patients,
+    report_shares,
+    reports,
+    research,
+    sharing,
+    studies,
+    system,
+)
 from backend.services.model_service import model_service  # noqa: F401
 
 app = FastAPI(
@@ -38,4 +50,5 @@ app.include_router(patients.router)
 app.include_router(studies.router)
 app.include_router(analyses.router)
 app.include_router(medical_reports.router)
+app.include_router(report_shares.router)
 app.include_router(sharing.router)

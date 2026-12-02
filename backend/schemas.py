@@ -233,6 +233,53 @@ class ClinicResponse(BaseModel):
     updated_at_utc: Optional[str] = None
 
 
+# --- Phase 6B: Secure Doctor-to-Doctor Report Sharing Schemas ---
+
+
+class ReportShareCreateRequest(BaseModel):
+    recipient_email: Optional[str] = Field(None, min_length=3, max_length=254)
+    recipient_doctor_id: Optional[str] = Field(None, min_length=1, max_length=64)
+    share_note: Optional[str] = Field(None, max_length=1000)
+    include_pdf: bool = True
+    expires_in_hours: Optional[int] = Field(None, ge=1, le=720)
+    expires_at_utc: Optional[str] = Field(None, max_length=64)
+    idempotency_key: str = Field(..., min_length=8, max_length=128)
+
+
+class ReportShareRevokeRequest(BaseModel):
+    expected_version: int = Field(..., ge=1)
+
+
+class ReportShareResponse(BaseModel):
+    share_id: str
+    medical_report_id: Optional[str] = None
+    source_clinic_id: Optional[str] = None
+    sender_doctor_id: str
+    sender_name: Optional[str] = None
+    sender_email: Optional[str] = None
+    recipient_doctor_id: str
+    recipient_name: Optional[str] = None
+    recipient_email: Optional[str] = None
+    report_version_snapshot: Optional[int] = None
+    report_pdf_checksum_sha256: Optional[str] = None
+    include_pdf: bool
+    share_note: Optional[str] = None
+    status: str
+    version: int
+    sent_at_utc: str
+    expires_at_utc: Optional[str] = None
+    acknowledged_at_utc: Optional[str] = None
+    revoked_at_utc: Optional[str] = None
+    revoked_by_doctor_id: Optional[str] = None
+    last_accessed_at_utc: Optional[str] = None
+
+
+class ReportShareOpenResponse(BaseModel):
+    share: ReportShareResponse
+    snapshot: Dict[str, Any]
+    verification: Dict[str, Any]
+
+
 class ClinicMemberAddRequest(BaseModel):
     email: Optional[str] = Field(None, min_length=3, max_length=254)
     doctor_id: Optional[str] = Field(None, min_length=1, max_length=64)
@@ -279,6 +326,53 @@ class PatientResponse(BaseModel):
     archived_at_utc: Optional[str] = None
     created_at_utc: str
     updated_at_utc: Optional[str] = None
+
+
+# --- Phase 6B: Secure Doctor-to-Doctor Report Sharing Schemas ---
+
+
+class ReportShareCreateRequest(BaseModel):
+    recipient_email: Optional[str] = Field(None, min_length=3, max_length=254)
+    recipient_doctor_id: Optional[str] = Field(None, min_length=1, max_length=64)
+    share_note: Optional[str] = Field(None, max_length=1000)
+    include_pdf: bool = True
+    expires_in_hours: Optional[int] = Field(None, ge=1, le=720)
+    expires_at_utc: Optional[str] = Field(None, max_length=64)
+    idempotency_key: str = Field(..., min_length=8, max_length=128)
+
+
+class ReportShareRevokeRequest(BaseModel):
+    expected_version: int = Field(..., ge=1)
+
+
+class ReportShareResponse(BaseModel):
+    share_id: str
+    medical_report_id: Optional[str] = None
+    source_clinic_id: Optional[str] = None
+    sender_doctor_id: str
+    sender_name: Optional[str] = None
+    sender_email: Optional[str] = None
+    recipient_doctor_id: str
+    recipient_name: Optional[str] = None
+    recipient_email: Optional[str] = None
+    report_version_snapshot: Optional[int] = None
+    report_pdf_checksum_sha256: Optional[str] = None
+    include_pdf: bool
+    share_note: Optional[str] = None
+    status: str
+    version: int
+    sent_at_utc: str
+    expires_at_utc: Optional[str] = None
+    acknowledged_at_utc: Optional[str] = None
+    revoked_at_utc: Optional[str] = None
+    revoked_by_doctor_id: Optional[str] = None
+    last_accessed_at_utc: Optional[str] = None
+
+
+class ReportShareOpenResponse(BaseModel):
+    share: ReportShareResponse
+    snapshot: Dict[str, Any]
+    verification: Dict[str, Any]
 
 
 class PatientListResponse(BaseModel):
@@ -450,3 +544,50 @@ class MedicalReportResponse(BaseModel):
     ai_analysis_summary: Optional[MedicalReportAIAnalysisSummary] = None
     created_at_utc: str
     updated_at_utc: Optional[str] = None
+
+
+# --- Phase 6B: Secure Doctor-to-Doctor Report Sharing Schemas ---
+
+
+class ReportShareCreateRequest(BaseModel):
+    recipient_email: Optional[str] = Field(None, min_length=3, max_length=254)
+    recipient_doctor_id: Optional[str] = Field(None, min_length=1, max_length=64)
+    share_note: Optional[str] = Field(None, max_length=1000)
+    include_pdf: bool = True
+    expires_in_hours: Optional[int] = Field(None, ge=1, le=720)
+    expires_at_utc: Optional[str] = Field(None, max_length=64)
+    idempotency_key: str = Field(..., min_length=8, max_length=128)
+
+
+class ReportShareRevokeRequest(BaseModel):
+    expected_version: int = Field(..., ge=1)
+
+
+class ReportShareResponse(BaseModel):
+    share_id: str
+    medical_report_id: Optional[str] = None
+    source_clinic_id: Optional[str] = None
+    sender_doctor_id: str
+    sender_name: Optional[str] = None
+    sender_email: Optional[str] = None
+    recipient_doctor_id: str
+    recipient_name: Optional[str] = None
+    recipient_email: Optional[str] = None
+    report_version_snapshot: Optional[int] = None
+    report_pdf_checksum_sha256: Optional[str] = None
+    include_pdf: bool
+    share_note: Optional[str] = None
+    status: str
+    version: int
+    sent_at_utc: str
+    expires_at_utc: Optional[str] = None
+    acknowledged_at_utc: Optional[str] = None
+    revoked_at_utc: Optional[str] = None
+    revoked_by_doctor_id: Optional[str] = None
+    last_accessed_at_utc: Optional[str] = None
+
+
+class ReportShareOpenResponse(BaseModel):
+    share: ReportShareResponse
+    snapshot: Dict[str, Any]
+    verification: Dict[str, Any]

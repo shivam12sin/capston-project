@@ -65,7 +65,7 @@ def get_current_doctor(
     with get_connection() as conn:
         row = conn.execute(
             """
-            SELECT d.id, d.email, d.full_name, d.specialty, d.created_at_utc,
+            SELECT d.id, d.email, d.full_name, d.specialty, d.status, d.created_at_utc,
                    s.expires_at_utc, s.revoked
             FROM sessions s
             JOIN doctors d ON d.id = s.doctor_id
@@ -78,6 +78,12 @@ def get_current_doctor(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or revoked session token.",
+        )
+
+    if row["status"] != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Doctor account is inactive.",
         )
 
     expires_at = datetime.fromisoformat(row["expires_at_utc"])

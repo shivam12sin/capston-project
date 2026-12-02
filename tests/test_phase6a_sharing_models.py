@@ -61,7 +61,7 @@ def test_alembic_0007_preserves_doctors_and_report_shares(tmp_path):
     eng.dispose()
 
     # Upgrade 0006 -> 0007
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0007_report_sharing_lifecycle")
     with build_engine(f"sqlite:///{mig_db}").connect() as conn:
         assert conn.execute(text("PRAGMA foreign_keys")).scalar() == 1
         assert conn.execute(text("PRAGMA foreign_key_check")).fetchall() == []
@@ -112,7 +112,7 @@ def test_alembic_0007_preserves_doctors_and_report_shares(tmp_path):
         )
 
     # Re-upgrade 0006 -> 0007
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0007_report_sharing_lifecycle")
     with build_engine(f"sqlite:///{mig_db}").connect() as conn:
         assert conn.execute(text("PRAGMA foreign_key_check")).fetchall() == []
         assert (

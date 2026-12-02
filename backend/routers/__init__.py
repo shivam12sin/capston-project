@@ -1,6 +1,18 @@
 """FastAPI router registry."""
 
-from backend.routers import analyses, auth, clinics, medical_reports, patients, reports, research, sharing, studies, system
+from backend.routers import (
+    analyses,
+    auth,
+    clinics,
+    medical_reports,
+    patients,
+    report_shares,
+    reports,
+    research,
+    sharing,
+    studies,
+    system,
+)
 
 __all__ = [
     "analyses",
@@ -8,6 +20,7 @@ __all__ = [
     "clinics",
     "medical_reports",
     "patients",
+    "report_shares",
     "reports",
     "research",
     "sharing",

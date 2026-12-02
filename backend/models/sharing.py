@@ -51,10 +51,8 @@ class ReportShare(Base):
         Index("idx_report_shares_sender", "sender_doctor_id", "sent_at_utc"),
         Index("idx_report_shares_medical_report", "medical_report_id"),
         Index(
-            "uq_report_shares_idempotency",
-            "medical_report_id",
+            "uq_report_shares_sender_idempotency",
             "sender_doctor_id",
-            "recipient_doctor_id",
             "idempotency_key",
             unique=True,
             sqlite_where=text("idempotency_key IS NOT NULL"),
