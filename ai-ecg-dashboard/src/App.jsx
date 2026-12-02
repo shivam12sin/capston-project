@@ -10,7 +10,6 @@ import ECGAnalysisView from "./components/ECGAnalysisView";
 import ReportsView from "./components/ReportsView";
 import SecureReportsView from "./components/SecureReportsView";
 import SystemInfoView from "./components/SystemInfoView";
-import FoundationPlaceholderView from "./components/FoundationPlaceholderView";
 import LoginPage from "./components/LoginPage";
 import RegisterPage from "./components/RegisterPage";
 import SettingsView from "./components/SettingsView";
@@ -320,16 +319,7 @@ export default function App() {
               />
               <Route path="/patients" element={<PatientsView />} />
               <Route path="/patients/:patientId" element={<PatientProfileView />} />
-              <Route
-                path="/studies"
-                element={
-                  <FoundationPlaceholderView
-                    title="ECG Studies"
-                    description="Persistent 12-lead ECG study uploads linked to patient records."
-                    plannedPhase="Phase 4 (ECG Study Management)"
-                  />
-                }
-              />
+              <Route path="/studies" element={<Navigate to="/patients" replace />} />
               <Route
                 path="/analysis"
                 element={

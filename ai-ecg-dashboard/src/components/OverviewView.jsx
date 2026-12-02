@@ -5,6 +5,7 @@ import {
   BookOpen,
   ArrowRight,
   ChevronRight,
+  Users,
 } from "lucide-react";
 import PageHeader from "./ui/PageHeader";
 import SectionCard from "./ui/SectionCard";
@@ -29,6 +30,10 @@ export default function OverviewView({
         description="Analyze ECG recordings, review AI explanations, and securely share reports."
         actions={
           <>
+            <button className="btn btn-primary" onClick={() => onNavigate("patients")}>
+              <Users size={15} />
+              Patients &amp; Clinical Workflow
+            </button>
             <button className="btn btn-teal" onClick={() => onNavigate("analysis")}>
               <Activity size={15} />
               New ECG Analysis
